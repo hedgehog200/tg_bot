@@ -1,6 +1,6 @@
 /* Дашборд */
 .dashboard-content {
-    padding: 24px;
+    padding: 0;
 }
 
 .stats-grid {
@@ -11,19 +11,20 @@
 }
 
 .stat-card {
-    background: var(--bg-secondary);
-    border-radius: 12px;
+    background: var(--bg-card);
+    border-radius: var(--border-radius-lg);
     padding: 24px;
     display: flex;
     align-items: center;
     gap: 20px;
     transition: all 0.3s ease;
-    border: 2px solid transparent;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
 }
 
 .stat-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
     border-color: var(--primary-color);
 }
 

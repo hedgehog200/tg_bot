@@ -2,10 +2,10 @@
 .board-container {
     width: 100%;
     margin: 0;
-    height: 100%;
+    height: calc(100vh - var(--header-height) - 48px);
     overflow-y: auto;
     overflow-x: auto;
-    padding: 20px 0;
+    padding: 0;
 }
 
 .columns-container {

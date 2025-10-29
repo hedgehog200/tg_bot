@@ -51,6 +51,13 @@ export class DashboardModule {
     }
 
     /**
+     * Получить статистику (async метод для использования в новых видах)
+     */
+    async getStats() {
+        return this.calculateStats();
+    }
+
+    /**
      * Рассчитать статистику
      */
     calculateStats() {
@@ -60,15 +67,15 @@ export class DashboardModule {
         const totalAmount = tasks.reduce((sum, task) => sum + (parseFloat(task.amount) || 0), 0);
         const completedTasks = tasks.filter(t => {
             const col = this.app.columns.find(c => c.id === t.column_id);
-            return col && col.name.toLowerCase().includes('закрыто');
+            return col && (col.name.toLowerCase().includes('закрыто') || col.name.toLowerCase().includes('завершено'));
         }).length;
         const totalTasks = tasks.length;
         const conversionRate = totalTasks > 0 ? ((completedTasks / totalTasks) * 100).toFixed(1) : 0;
         
         return {
             totalAmount,
-            clientCount: clients.length,
-            activeTasks: totalTasks,
+            totalClients: clients.length,
+            totalTasks: totalTasks,
             conversionRate
         };
     }

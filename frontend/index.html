@@ -101,49 +101,167 @@
 
     <!-- Основное приложение -->
     <div id="app" class="app" style="display: none;">
-        <!-- Заголовок -->
-        <header class="app-header">
-            <div class="header-content">
-                <div class="header-left">
-                    <h1><i class="fas fa-chart-line"></i> ClientFlow</h1>
-                    <div class="user-info">
-                        Добро пожаловать, <span id="currentUser"></span>!
+        <!-- Боковая панель навигации -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <div class="logo-icon">
+                        <span>CF</span>
+                    </div>
+                    <span class="logo-text">ClientFlow</span>
+                </div>
+            </div>
+
+            <div class="sidebar-search">
+                <i class="fas fa-search"></i>
+                <input type="text" placeholder="Search..." id="globalSearch">
+            </div>
+
+            <nav class="sidebar-nav">
+                <button class="nav-item" id="navDashboard" data-view="dashboard">
+                    <i class="fas fa-chart-pie"></i>
+                    <span>Dashboard</span>
+                </button>
+                <button class="nav-item" id="navClients" data-view="clients">
+                    <i class="fas fa-users"></i>
+                    <span>Clients</span>
+                </button>
+                <button class="nav-item active" id="navKanban" data-view="kanban">
+                    <i class="fas fa-tasks"></i>
+                    <span>Kanban</span>
+                </button>
+                <button class="nav-item" id="navCalendar" data-view="calendar">
+                    <i class="fas fa-calendar"></i>
+                    <span>Calendar</span>
+                </button>
+                <button class="nav-item" id="navProjects" data-view="projects">
+                    <i class="fas fa-folder"></i>
+                    <span>Projects</span>
+                </button>
+                <button class="nav-item" id="navProfile" data-view="profile">
+                    <i class="fas fa-user"></i>
+                    <span>Profile</span>
+                </button>
+                <button class="nav-item" id="navSettings" data-view="settings">
+                    <i class="fas fa-cog"></i>
+                    <span>Settings</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-illustration">
+                    <i class="fas fa-laptop-code"></i>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Основная область -->
+        <div class="app-main">
+            <!-- Верхний заголовок -->
+            <header class="app-header">
+                <div class="header-search">
+                    <i class="fas fa-search"></i>
+                    <input type="text" placeholder="Search..." id="headerSearch">
+                </div>
+                <div class="header-actions">
+                    <select id="clientFilter" class="filter-select">
+                        <option value="">All Clients</option>
+                    </select>
+                    <button class="header-icon-btn" id="notificationsBtn">
+                        <i class="fas fa-bell"></i>
+                        <span class="notification-badge">3</span>
+                    </button>
+                    <div class="header-profile" id="profileDropdown">
+                        <div class="profile-avatar">
+                            <img src="https://ui-avatars.com/api/?name=User&background=4f46e5&color=fff" alt="User" id="userAvatar">
+                        </div>
+                        <span id="currentUser">User</span>
+                        <i class="fas fa-chevron-down"></i>
+                        <div class="profile-dropdown-menu">
+                            <a href="#" class="dropdown-item">
+                                <i class="fas fa-user"></i> Profile
+                            </a>
+                            <a href="#" class="dropdown-item">
+                                <i class="fas fa-cog"></i> Settings
+                            </a>
+                            <hr class="dropdown-divider">
+                            <a href="#" class="dropdown-item" id="logoutBtn">
+                                <i class="fas fa-sign-out-alt"></i> Logout
+                            </a>
+                        </div>
                     </div>
                 </div>
-                <div class="header-filters">
-                    <select id="clientFilter" class="filter-select">
-                        <option value="">Все клиенты</option>
-                    </select>
-                </div>
-                <div class="header-right">
-                    <button id="dashboardBtn" class="btn btn-secondary">
-                        <i class="fas fa-chart-pie"></i>
-                        Дашборд
-                    </button>
-                    <button id="clientsBtn" class="btn btn-secondary">
-                        <i class="fas fa-users"></i>
-                        Клиенты
-                    </button>
-                    <button id="exportBtn" class="btn btn-secondary">
-                        <i class="fas fa-download"></i>
-                        Экспорт
-                    </button>
-                    <button id="logoutBtn" class="btn btn-secondary">
-                        <i class="fas fa-sign-out-alt"></i>
-                        Выйти
-                    </button>
-                </div>
-            </div>
-        </header>
+            </header>
 
-        <!-- Основной контент -->
-        <main class="main-content">
-            <div class="board-container">
-                <div id="columnsContainer" class="columns-container">
-                    <!-- Колонки будут добавлены динамически -->
+            <!-- Основной контент -->
+            <main class="main-content">
+                <!-- Вид Kanban (основной) -->
+                <div id="kanbanView" class="view-content active">
+                    <div class="board-container">
+                        <div id="columnsContainer" class="columns-container">
+                            <!-- Колонки будут добавлены динамически -->
+                        </div>
+                    </div>
                 </div>
-            </div>
-        </main>
+
+                <!-- Вид Dashboard -->
+                <div id="dashboardView" class="view-content">
+                    <div class="page-header">
+                        <h2>Dashboard</h2>
+                        <button class="btn btn-primary" id="exportBtn">
+                            <i class="fas fa-download"></i>
+                            Export Data
+                        </button>
+                    </div>
+                    <div id="dashboardContent" class="dashboard-content">
+                        <!-- Контент дашборда будет добавлен динамически -->
+                    </div>
+                </div>
+
+                <!-- Вид Clients -->
+                <div id="clientsView" class="view-content">
+                    <div class="page-header">
+                        <h2>Clients</h2>
+                        <button class="btn btn-primary" id="addClientBtnHeader">
+                            <i class="fas fa-plus"></i>
+                            Add Client
+                        </button>
+                    </div>
+                    <div id="clientsContent" class="clients-content">
+                        <!-- Контент клиентов будет добавлен динамически -->
+                    </div>
+                </div>
+
+                <!-- Другие виды (Calendar, Projects, Profile, Settings) -->
+                <div id="calendarView" class="view-content">
+                    <div class="page-header">
+                        <h2>Calendar</h2>
+                    </div>
+                    <div class="page-content">Calendar content coming soon...</div>
+                </div>
+
+                <div id="projectsView" class="view-content">
+                    <div class="page-header">
+                        <h2>Projects</h2>
+                    </div>
+                    <div class="page-content">Projects content coming soon...</div>
+                </div>
+
+                <div id="profileView" class="view-content">
+                    <div class="page-header">
+                        <h2>Profile</h2>
+                    </div>
+                    <div class="page-content">Profile content coming soon...</div>
+                </div>
+
+                <div id="settingsView" class="view-content">
+                    <div class="page-header">
+                        <h2>Settings</h2>
+                    </div>
+                    <div class="page-content">Settings content coming soon...</div>
+                </div>
+            </main>
+        </div>
     </div>
 
     <!-- Модальное окно для клиентов -->

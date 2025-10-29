@@ -2,7 +2,7 @@
 
 /* Скрываем стандартный Select2 контейнер */
 .select2-container--bootstrap-5 {
-    width: 100% !important;
+    width: 450px !important;
 }
 
 /* Стилизация выбранного элемента */
@@ -181,6 +181,11 @@
 
 /* Адаптивность */
 @media (max-width: 768px) {
+    .select2-container--bootstrap-5 {
+        width: 100% !important;
+        max-width: 300px !important;
+    }
+    
     .select2-container--bootstrap-5 .select2-selection {
         height: 48px !important;
         padding: 10px 40px 10px 14px !important;

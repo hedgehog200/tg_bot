@@ -108,14 +108,22 @@ class ClientFlowApp {
         if (appElement) showElement(appElement);
         if (authElement) hideElement(authElement);
         
-        // Показываем приветствие
+        // Показываем информацию пользователя
         const currentUser = this.auth.getCurrentUser();
         if (currentUser) {
             const userSpan = getElement('currentUser');
             if (userSpan) {
                 userSpan.textContent = currentUser.username;
             }
+            // Обновляем аватар
+            const userAvatar = getElement('userAvatar');
+            if (userAvatar) {
+                userAvatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.username)}&background=3b82f6&color=fff`;
+            }
         }
+        
+        // Показываем вид Kanban по умолчанию
+        this.switchView('kanban');
         
         // Рендерим колонки
         this.renderColumns();
@@ -128,6 +136,116 @@ class ClientFlowApp {
         
         // Инициализируем Drag & Drop
         this.dragDrop.init();
+    }
+
+    /**
+     * Переключение между видами
+     */
+    switchView(viewName) {
+        console.log('🔄 Переключение на вид:', viewName);
+        
+        // Скрываем все виды
+        document.querySelectorAll('.view-content').forEach(view => {
+            view.classList.remove('active');
+        });
+        
+        // Показываем выбранный вид
+        const viewId = `${viewName}View`;
+        const targetView = getElement(viewId);
+        
+        if (targetView) {
+            targetView.classList.add('active');
+            
+            // Загружаем контент для специфичных видов
+            if (viewName === 'dashboard') {
+                this.loadDashboardContent();
+            } else if (viewName === 'clients') {
+                this.loadClientsContent();
+            }
+        } else {
+            console.warn('⚠️ Вид не найден:', viewId);
+            // Показываем Kanban по умолчанию
+            const kanbanView = getElement('kanbanView');
+            if (kanbanView) {
+                kanbanView.classList.add('active');
+            }
+        }
+    }
+
+    /**
+     * Загрузка контента дашборда
+     */
+    async loadDashboardContent() {
+        const dashboardContent = getElement('dashboardContent');
+        if (!dashboardContent) return;
+        
+        try {
+            const stats = await this.dashboardModule.getStats();
+            
+            const formattedAmount = new Intl.NumberFormat('ru-RU').format(stats.totalAmount || 0);
+            
+            dashboardContent.innerHTML = `
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(59, 130, 246, 0.1); color: var(--primary-color);">
+                            <i class="fas fa-dollar-sign"></i>
+                        </div>
+                        <div class="stat-info">
+                            <div class="stat-label">Total Amount</div>
+                            <div class="stat-value" id="totalAmount">${formattedAmount} ₽</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(16, 185, 129, 0.1); color: var(--success-color);">
+                            <i class="fas fa-users"></i>
+                        </div>
+                        <div class="stat-info">
+                            <div class="stat-label">Total Clients</div>
+                            <div class="stat-value" id="totalClients">${stats.totalClients || 0}</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(245, 158, 11, 0.1); color: var(--warning-color);">
+                            <i class="fas fa-tasks"></i>
+                        </div>
+                        <div class="stat-info">
+                            <div class="stat-label">Active Tasks</div>
+                            <div class="stat-value" id="totalTasks">${stats.totalTasks || 0}</div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(59, 130, 246, 0.1); color: var(--info-color);">
+                            <i class="fas fa-chart-line"></i>
+                        </div>
+                        <div class="stat-info">
+                            <div class="stat-label">Conversion Rate</div>
+                            <div class="stat-value" id="conversionRate">${stats.conversionRate || 0}%</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } catch (error) {
+            console.error('❌ Ошибка загрузки дашборда:', error);
+            dashboardContent.innerHTML = '<p>Ошибка загрузки данных</p>';
+        }
+    }
+
+    /**
+     * Загрузка контента клиентов
+     */
+    async loadClientsContent() {
+        const clientsContent = getElement('clientsContent');
+        if (!clientsContent) return;
+        
+        try {
+            // Используем существующий модуль клиентов для отображения
+            // В будущем можно создать табличное представление
+            clientsContent.innerHTML = '<p>Список клиентов загружается...</p>';
+            // Можно открыть модальное окно или показать список здесь
+        } catch (error) {
+            console.error('❌ Ошибка загрузки клиентов:', error);
+            clientsContent.innerHTML = '<p>Ошибка загрузки данных</p>';
+        }
     }
     
     /**
@@ -201,16 +319,34 @@ class ClientFlowApp {
             }
         });
         
+        // Навигация между видами
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                const viewName = item.dataset.view;
+                this.switchView(viewName);
+                
+                // Обновляем активное состояние навигации
+                document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+                item.classList.add('active');
+            });
+        });
+
         // Кнопки управления
-        const clientsBtn = getElement('clientsBtn');
-        const dashboardBtn = getElement('dashboardBtn');
         const exportBtn = getElement('exportBtn');
         const logoutBtn = getElement('logoutBtn');
+        const addClientBtnHeader = getElement('addClientBtnHeader');
         
-        if (clientsBtn) clientsBtn.onclick = () => this.clientsModule.showClientsModal();
-        if (dashboardBtn) dashboardBtn.onclick = () => this.dashboardModule.showDashboard();
         if (exportBtn) exportBtn.onclick = () => this.dashboardModule.exportData();
         if (logoutBtn) logoutBtn.onclick = () => this.auth.logout();
+        if (addClientBtnHeader) addClientBtnHeader.onclick = () => this.clientsModule.showClientsModal();
+        
+        // Профиль dropdown
+        const profileDropdown = getElement('profileDropdown');
+        if (profileDropdown) {
+            profileDropdown.addEventListener('click', (e) => {
+                e.stopPropagation();
+            });
+        }
         
         // Модальное окно задач
         const taskForm = getElement('taskForm');
