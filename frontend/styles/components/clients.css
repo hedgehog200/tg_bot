@@ -1,0 +1,93 @@
+/* Стили для клиентов */
+.clients-container {
+    display: flex;
+    gap: 30px;
+    min-height: 500px;
+    max-height: 70vh;
+}
+
+.clients-sidebar {
+    flex: 0 0 320px;
+    border-right: 2px solid var(--border-color);
+    padding-right: 30px;
+}
+
+.clients-list {
+    margin-top: 15px;
+    max-height: 550px;
+    overflow-y: auto;
+}
+
+.client-item {
+    padding: 12px;
+    margin-bottom: 8px;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: var(--transition);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.client-item:hover {
+    background: var(--primary-light);
+    color: white;
+}
+
+.client-info strong {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.client-company {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.client-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.edit-client,
+.delete-client {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+    transition: var(--transition);
+    color: var(--text-secondary);
+    font-size: 16px;
+}
+
+.edit-client:hover,
+.delete-client:hover {
+    background: rgba(0, 0, 0, 0.1);
+    transform: scale(1.1);
+}
+
+.client-item:hover .client-edit-btn,
+.client-item:hover .client-delete-btn {
+    color: white;
+}
+
+.client-form-container {
+    flex: 1;
+    padding-left: 30px;
+    max-height: 550px;
+    overflow-y: auto;
+}
+
+.empty-state-small {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-muted);
+}
+
+.empty-state-small i {
+    font-size: 48px;
+    margin-bottom: 10px;
+}
+
