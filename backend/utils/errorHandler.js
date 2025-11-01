@@ -2,6 +2,8 @@
  * Обработчик ошибок для security
  */
 
+const { logger } = require('./logger');
+
 // Обработка ошибок на основе окружения
 function getErrorMessage(err, isProduction = false) {
     if (isProduction) {
@@ -14,12 +16,7 @@ function getErrorMessage(err, isProduction = false) {
 
 // Обработка ошибок базы данных
 function handleDatabaseError(err, res, isProduction = false) {
-    console.error('❌ Ошибка базы данных:', err.code || 'unknown');
-    
-    // Логируем только в development
-    if (!isProduction) {
-        console.error('Детали:', err.message);
-    }
+    logger.error('Ошибка базы данных', err, { code: err.code || 'unknown' });
 
     // Сообщения для пользователя
     if (err.code === 'SQLITE_CONSTRAINT') {
@@ -44,7 +41,10 @@ function handleValidationError(errors, res) {
 function errorHandler(err, req, res, next) {
     const isProduction = process.env.NODE_ENV === 'production';
 
-    console.error('❌ Ошибка:', err.message || 'Неизвестная ошибка');
+    logger.error('Ошибка в обработчике запроса', err, {
+        path: req.path,
+        method: req.method
+    });
 
     if (err.name === 'ValidationError') {
         return res.status(400).json({ 

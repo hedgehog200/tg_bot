@@ -4,6 +4,7 @@
  */
 
 import { CONFIG } from '../core/config.js';
+import { unescapeHtml } from '../utils/html-unescape.js';
 
 export class ApiModule {
     constructor(authModule) {
@@ -85,11 +86,17 @@ export class ApiModule {
     async loadTasks() {
         try {
             const response = await this.cachedApiRequest('/tickets');
-            if (!response.ok) throw new Error('Ошибка загрузки задач');
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error('❌ Ошибка API при загрузке задач:', response.status, errorText);
+                throw new Error('Ошибка загрузки задач');
+            }
             
-            const tasks = await response.json();
+            const result = await response.json();
+            // API возвращает объект с data и pagination, извлекаем данные
+            const tasks = result.data || result; // Поддержка старого формата (массив) и нового (объект)
             console.log('✅ Задач загружено:', tasks.length);
-            return tasks;
+            return Array.isArray(tasks) ? tasks : [];
         } catch (error) {
             console.error('❌ Ошибка загрузки задач:', error);
             return [];
@@ -119,11 +126,23 @@ export class ApiModule {
     async loadClients() {
         try {
             const response = await this.cachedApiRequest('/clients');
-            if (!response.ok) throw new Error('Ошибка загрузки клиентов');
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error('❌ Ошибка API при загрузке клиентов:', response.status, errorText);
+                throw new Error('Ошибка загрузки клиентов');
+            }
             
-            const clients = await response.json();
+            const result = await response.json();
+            // API возвращает объект с data и pagination, извлекаем данные
+            const clients = result.data || result; // Поддержка старого формата (массив) и нового (объект)
             console.log('✅ Клиентов загружено:', clients.length);
-            return clients;
+            // Декодируем HTML-сущности в именах и компаниях
+            const decodedClients = Array.isArray(clients) ? clients.map(client => ({
+                ...client,
+                name: unescapeHtml(client.name || ''),
+                company: unescapeHtml(client.company || '')
+            })) : [];
+            return decodedClients;
         } catch (error) {
             console.error('❌ Ошибка загрузки клиентов:', error);
             return [];
@@ -138,7 +157,21 @@ export class ApiModule {
             method: 'POST',
             body: JSON.stringify(taskData)
         });
-        return response.json();
+        
+        // Проверяем статус ответа
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            console.error('❌ Ошибка создания задачи:', errorData);
+            const error = new Error(errorData.error || `HTTP ${response.status}`);
+            error.errors = errorData.errors || [];
+            error.response = response;
+            throw error;
+        }
+        
+        const task = await response.json();
+        // Очищаем кеш после создания задачи
+        this.clearCache();
+        return task;
     }
 
     /**
@@ -149,7 +182,10 @@ export class ApiModule {
             method: 'PUT',
             body: JSON.stringify(taskData)
         });
-        return response.json();
+        const task = await response.json();
+        // Очищаем кеш после обновления задачи
+        this.clearCache();
+        return task;
     }
 
     /**
@@ -181,7 +217,13 @@ export class ApiModule {
             method: 'POST',
             body: JSON.stringify(clientData)
         });
-        return response.json();
+        const client = await response.json();
+        // Декодируем HTML-сущности
+        return {
+            ...client,
+            name: unescapeHtml(client.name || ''),
+            company: unescapeHtml(client.company || '')
+        };
     }
 
     /**
@@ -192,7 +234,13 @@ export class ApiModule {
             method: 'PUT',
             body: JSON.stringify(clientData)
         });
-        return response.json();
+        const client = await response.json();
+        // Декодируем HTML-сущности
+        return {
+            ...client,
+            name: unescapeHtml(client.name || ''),
+            company: unescapeHtml(client.company || '')
+        };
     }
 
     /**
@@ -203,6 +251,147 @@ export class ApiModule {
             method: 'DELETE'
         });
         return response.json();
+    }
+
+    /**
+     * Создать колонку
+     */
+    async createColumn(columnData) {
+        const response = await this.apiRequest('/columns', {
+            method: 'POST',
+            body: JSON.stringify(columnData)
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            const error = new Error(errorData.error || `Ошибка ${response.status}`);
+            error.response = response;
+            throw error;
+        }
+        
+        return response.json();
+    }
+
+    /**
+     * Обновить колонку
+     */
+    async updateColumn(columnId, columnData) {
+        const response = await this.apiRequest(`/columns/${columnId}`, {
+            method: 'PUT',
+            body: JSON.stringify(columnData)
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            const error = new Error(errorData.error || `Ошибка ${response.status}`);
+            error.response = response;
+            throw error;
+        }
+        
+        return response.json();
+    }
+
+    /**
+     * Удалить колонку
+     */
+    async deleteColumn(columnId) {
+        const response = await this.apiRequest(`/columns/${columnId}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            const error = new Error(errorData.error || `Ошибка ${response.status}`);
+            error.response = response;
+            throw error;
+        }
+        
+        return response.json();
+    }
+
+    /**
+     * Загрузить проекты
+     */
+    async loadProjects() {
+        try {
+            const response = await this.cachedApiRequest('/projects');
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error('❌ Ошибка API при загрузке проектов:', response.status, errorText);
+                throw new Error('Ошибка загрузки проектов');
+            }
+            
+            const result = await response.json();
+            const projects = result.data || result;
+            console.log('✅ Проектов загружено:', projects.length);
+            return Array.isArray(projects) ? projects : [];
+        } catch (error) {
+            console.error('❌ Ошибка загрузки проектов:', error);
+            return [];
+        }
+    }
+
+    /**
+     * Создать проект
+     */
+    async createProject(projectData) {
+        const response = await this.apiRequest('/projects', {
+            method: 'POST',
+            body: JSON.stringify(projectData)
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            console.error('❌ Ошибка создания проекта:', errorData);
+            const error = new Error(errorData.error || `HTTP ${response.status}`);
+            error.errors = errorData.errors || [];
+            error.response = response;
+            throw error;
+        }
+        
+        const project = await response.json();
+        this.clearCache();
+        return project;
+    }
+
+    /**
+     * Обновить проект
+     */
+    async updateProject(projectId, projectData) {
+        const response = await this.apiRequest(`/projects/${projectId}`, {
+            method: 'PUT',
+            body: JSON.stringify(projectData)
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            const error = new Error(errorData.error || `HTTP ${response.status}`);
+            error.errors = errorData.errors || [];
+            error.response = response;
+            throw error;
+        }
+        
+        const project = await response.json();
+        this.clearCache();
+        return project;
+    }
+
+    /**
+     * Удалить проект
+     */
+    async deleteProject(projectId) {
+        const response = await this.apiRequest(`/projects/${projectId}`, {
+            method: 'DELETE'
+        });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
+            throw new Error(errorData.error || `HTTP ${response.status}`);
+        }
+        
+        const result = await response.json();
+        this.clearCache();
+        return result;
     }
 
     /**

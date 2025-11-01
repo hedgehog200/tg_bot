@@ -5,15 +5,21 @@ const validator = require('validator');
  */
 
 // Санитизация HTML/JS
+// НЕ экранируем для хранения в БД - экранирование делаем только при выводе в HTML
+// Валидация и очистка без экранирования HTML-сущностей
 function sanitizeInput(input) {
     if (!input) return '';
-    return validator.escape(input.trim());
+    // Только обрезка пробелов и базовая очистка
+    // Экранирование HTML делается только при выводе на фронтенде
+    return input.trim().replace(/[<>]/g, ''); // Убираем только опасные символы < >
 }
 
 // Валидация email
 function validateEmail(email) {
-    if (!email) return true; // email не обязателен
-    return validator.isEmail(email);
+    if (!email || !email.trim()) return true; // email не обязателен
+    // Нормализуем email перед валидацией
+    const normalizedEmail = email.trim().toLowerCase();
+    return validator.isEmail(normalizedEmail) && validator.isLength(normalizedEmail, { max: 100 });
 }
 
 // Валидация длины

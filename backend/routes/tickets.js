@@ -1,283 +1,323 @@
 const express = require('express');
-const db = require('../database');
+const dbAsync = require('../utils/dbAsync');
 const authenticateToken = require('../middleware/auth');
-const { validateTaskData, validateIdParam } = require('../middleware/validateRequest');
+const { validateTask, validateId, validateSearchQuery, validateMoveTask } = require('../middleware/validators');
+const corsMiddleware = require('../middleware/cors');
+const { strictLimiter } = require('../middleware/rateLimiter');
+const { handleDatabaseError } = require('../utils/errorHandler');
+const { buildTicketSearchQuery, getTicketsCountQuery } = require('../utils/searchFilters');
+const { logger } = require('../utils/logger');
+const { logAudit } = require('../utils/auditLogger');
 
 const router = express.Router();
 
-// Middleware для CORS
-router.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.header('Access-Control-Allow-Credentials', 'true');
-    
-    if (req.method === 'OPTIONS') {
-        return res.sendStatus(200);
-    }
-    next();
-});
+// Middleware для CORS (централизованный)
+router.use(corsMiddleware);
 
-// Получить все задачи пользователя
-router.get('/', authenticateToken, (req, res) => {
-    console.log('📋 Получение задач для пользователя:', req.user.username);
-    
-    db.all(
-        `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
-         FROM tickets t 
-         JOIN columns c ON t.column_id = c.id 
-         LEFT JOIN clients cl ON t.client_id = cl.id
-         WHERE t.user_id = ? 
-         ORDER BY t.column_id, t.position`,
-        [req.user.userId],
-        (err, tickets) => {
-            if (err) {
-                console.error('❌ Ошибка получения задач:', err);
-                return res.status(500).json({ error: 'Ошибка получения задач' });
-            }
-            
-            console.log('✅ Найдено задач:', tickets.length);
-            res.json(tickets);
+// Получить все задачи пользователя с поиском и фильтрацией
+router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
+    try {
+        logger.info('Получение задач для пользователя', { username: req.user?.username, userId: req.user?.userId });
+        
+        const userId = req.user?.userId || req.user?.id;
+        
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
-    );
+
+        // Получаем параметры запроса
+        const filters = {
+            search: req.query.search || '',
+            column_id: req.query.column_id ? parseInt(req.query.column_id) : null,
+            client_id: req.query.client_id ? parseInt(req.query.client_id) : null,
+            limit: req.query.limit ? parseInt(req.query.limit) : null,
+            offset: req.query.offset ? parseInt(req.query.offset) : 0,
+            sortBy: req.query.sortBy || 'column_id',
+            sortOrder: req.query.sortOrder || 'ASC'
+        };
+
+        // Строим запрос с фильтрами
+        const { query, params } = buildTicketSearchQuery(filters, userId);
+        
+        logger.debug('SQL запрос для задач', { query, params: params.length });
+
+        // Выполняем запросы параллельно
+        const [tickets, countResult] = await Promise.all([
+            dbAsync.all(query, params),
+            dbAsync.get(getTicketsCountQuery(filters, userId).query, getTicketsCountQuery(filters, userId).params)
+        ]);
+
+        const total = countResult?.count || 0;
+
+        logger.success(`Найдено задач: ${tickets?.length || 0} из ${total}`, {
+            found: tickets?.length || 0,
+            total: total,
+            filters: filters
+        });
+        
+        res.json({
+            data: tickets || [],
+            pagination: {
+                total: total,
+                limit: filters.limit,
+                offset: filters.offset,
+                hasMore: filters.limit ? (filters.offset + (tickets?.length || 0)) < total : false
+            }
+        });
+    } catch (error) {
+        logger.error('Ошибка при получении задач', error, { userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Создать новую задачу
-router.post('/', authenticateToken, validateTaskData, (req, res) => {
-    const { title, description, column_id, client_id, amount } = req.body;
+router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res) => {
+    try {
+        const { title, description, column_id, client_id, amount, project_id } = req.body;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('➕ Создание новой задачи:', title, 'в колонке:', column_id);
+        logger.info('Создание новой задачи', { title, column_id, client_id, project_id });
 
-    if (!title || !column_id) {
-        return res.status(400).json({ error: 'Название и колонка обязательны' });
+        // Получаем максимальную позицию в колонке
+        const row = await dbAsync.get(
+            "SELECT MAX(position) as max_position FROM tickets WHERE column_id = ? AND user_id = ?",
+            [column_id, userId]
+        );
+
+        const position = (row?.max_position || 0) + 1;
+
+        const event_date = req.body.event_date || null;
+        const event_end_date = req.body.event_end_date || null;
+
+        // Создаем задачу
+        const result = await dbAsync.run(
+            "INSERT INTO tickets (title, description, column_id, position, user_id, client_id, amount, event_date, event_end_date, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [title.trim(), description?.trim() || '', column_id, position, userId, client_id || null, amount || 0, event_date, event_end_date, project_id || null]
+        );
+
+        logger.success('Задача создана', { taskId: result.lastID });
+
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'ticket',
+            entityId: result.lastID,
+            action: 'CREATE',
+            newValues: {
+                title: title.trim(),
+                description: description?.trim() || '',
+                column_id,
+                position,
+                client_id: client_id || null,
+                amount: amount || 0
+            },
+            request: req
+        });
+
+        // Получаем созданную задачу с информацией о колонке
+        const ticket = await dbAsync.get(
+            `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
+             FROM tickets t 
+             JOIN columns c ON t.column_id = c.id 
+             LEFT JOIN clients cl ON t.client_id = cl.id
+             WHERE t.id = ?`,
+            [result.lastID]
+        );
+
+        res.status(201).json(ticket);
+    } catch (error) {
+        logger.error('Ошибка при создании задачи', error, { userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
     }
-
-    if (title.trim().length === 0) {
-        return res.status(400).json({ error: 'Название задачи не может быть пустым' });
-    }
-
-    if (title.trim().length > 50) {
-        return res.status(400).json({ error: 'Название задачи не может превышать 50 символов' });
-    }
-
-    // Получаем максимальную позицию в колонке
-    db.get(
-        "SELECT MAX(position) as max_position FROM tickets WHERE column_id = ? AND user_id = ?",
-        [column_id, req.user.userId],
-        (err, row) => {
-            if (err) {
-                console.error('❌ Ошибка получения позиции:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
-            }
-
-            const position = (row.max_position || 0) + 1;
-
-            db.run(
-                "INSERT INTO tickets (title, description, column_id, position, user_id, client_id, amount) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [title.trim(), description?.trim() || '', column_id, position, req.user.userId, client_id || null, amount || 0],
-                function(err) {
-                    if (err) {
-                        console.error('❌ Ошибка создания задачи:', err);
-                        return res.status(500).json({ error: 'Ошибка создания задачи' });
-                    }
-
-                    console.log('✅ Задача создана с ID:', this.lastID);
-
-                    // Получаем созданную задачу с информацией о колонке
-                    db.get(
-                        `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
-                         FROM tickets t 
-                         JOIN columns c ON t.column_id = c.id 
-                         LEFT JOIN clients cl ON t.client_id = cl.id
-                         WHERE t.id = ?`,
-                        [this.lastID],
-                        (err, ticket) => {
-                            if (err) {
-                                console.error('❌ Ошибка получения созданной задачи:', err);
-                                return res.status(500).json({ error: 'Ошибка получения задачи' });
-                            }
-
-                            res.status(201).json(ticket);
-                        }
-                    );
-                }
-            );
-        }
-    );
 });
 
 // Обновить задачу
-router.put('/:id', authenticateToken, validateIdParam, validateTaskData, (req, res) => {
-    const taskId = parseInt(req.params.id);
-    const { title, description, column_id, client_id, amount } = req.body;
+router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, async (req, res) => {
+    try {
+        const taskId = req.params.id;
+        const { title, description, column_id, client_id, amount } = req.body;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('✏️ Обновление задачи:', taskId);
+        logger.info('Обновление задачи', { taskId });
 
-    if (!title || !column_id) {
-        return res.status(400).json({ error: 'Название и колонка обязательны' });
-    }
+        // Проверяем, принадлежит ли задача пользователю
+        const ticket = await dbAsync.get(
+            "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
+            [taskId, userId]
+        );
 
-    if (title.trim().length === 0) {
-        return res.status(400).json({ error: 'Название задачи не может быть пустым' });
-    }
-
-    if (title.trim().length > 50) {
-        return res.status(400).json({ error: 'Название задачи не может превышать 50 символов' });
-    }
-
-    // Проверяем, принадлежит ли задача пользователю
-    db.get(
-        "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
-        [taskId, req.user.userId],
-        (err, ticket) => {
-            if (err) {
-                console.error('❌ Ошибка поиска задачи:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
-            }
-
-            if (!ticket) {
-                console.log('❌ Задача не найдена или не принадлежит пользователю:', taskId);
-                return res.status(404).json({ error: 'Задача не найдена' });
-            }
-
-            // Если колонка изменилась, нужно пересчитать позицию
-            if (ticket.column_id !== column_id) {
-                db.get(
-                    "SELECT MAX(position) as max_position FROM tickets WHERE column_id = ? AND user_id = ?",
-                    [column_id, req.user.userId],
-                    (err, row) => {
-                        if (err) {
-                            console.error('❌ Ошибка получения позиции:', err);
-                            return res.status(500).json({ error: 'Ошибка сервера' });
-                        }
-
-                        const newPosition = (row.max_position || 0) + 1;
-                        updateTicket(newPosition);
-                    }
-                );
-            } else {
-                updateTicket(ticket.position);
-            }
-
-            function updateTicket(position) {
-                db.run(
-                    "UPDATE tickets SET title = ?, description = ?, column_id = ?, position = ?, client_id = ?, amount = ? WHERE id = ? AND user_id = ?",
-                    [title.trim(), description?.trim() || '', column_id, position, client_id || null, amount || 0, taskId, req.user.userId],
-                    function(err) {
-                        if (err) {
-                            console.error('❌ Ошибка обновления задачи:', err);
-                            return res.status(500).json({ error: 'Ошибка обновления задачи' });
-                        }
-
-                        if (this.changes === 0) {
-                            return res.status(404).json({ error: 'Задача не найдена' });
-                        }
-
-                        console.log('✅ Задача обновлена:', taskId);
-
-                        // Получаем обновленную задачу
-                        db.get(
-                            `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
-                             FROM tickets t 
-                             JOIN columns c ON t.column_id = c.id 
-                             LEFT JOIN clients cl ON t.client_id = cl.id
-                             WHERE t.id = ?`,
-                            [taskId],
-                            (err, updatedTicket) => {
-                                if (err) {
-                                    console.error('❌ Ошибка получения обновленной задачи:', err);
-                                    return res.status(500).json({ error: 'Ошибка получения задачи' });
-                                }
-
-                                res.json(updatedTicket);
-                            }
-                        );
-                    }
-                );
-            }
+        if (!ticket) {
+            logger.warn('Задача не найдена или не принадлежит пользователю', { taskId });
+            return res.status(404).json({ error: 'Задача не найдена' });
         }
-    );
+
+        // Если колонка изменилась, нужно пересчитать позицию
+        let position = ticket.position;
+        if (ticket.column_id !== column_id) {
+            const row = await dbAsync.get(
+                "SELECT MAX(position) as max_position FROM tickets WHERE column_id = ? AND user_id = ?",
+                [column_id, userId]
+            );
+            position = (row?.max_position || 0) + 1;
+        }
+
+        const event_date = req.body.event_date !== undefined ? req.body.event_date : ticket.event_date;
+        const event_end_date = req.body.event_end_date !== undefined ? req.body.event_end_date : ticket.event_end_date;
+
+        const oldValues = {
+            title: ticket.title,
+            description: ticket.description || '',
+            column_id: ticket.column_id,
+            position: ticket.position,
+            client_id: ticket.client_id,
+            amount: ticket.amount || 0,
+            event_date: ticket.event_date || null,
+            event_end_date: ticket.event_end_date || null
+        };
+
+        const newValues = {
+            title: title.trim(),
+            description: description?.trim() || '',
+            column_id,
+            position,
+            client_id: client_id || null,
+            amount: amount || 0,
+            event_date: event_date || null,
+            event_end_date: event_end_date || null
+        };
+
+        // Обновляем задачу
+        const result = await dbAsync.run(
+            "UPDATE tickets SET title = ?, description = ?, column_id = ?, position = ?, client_id = ?, amount = ?, event_date = ?, event_end_date = ? WHERE id = ? AND user_id = ?",
+            [title.trim(), description?.trim() || '', column_id, position, client_id || null, amount || 0, event_date, event_end_date, taskId, userId]
+        );
+
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Задача не найдена' });
+        }
+
+        logger.success('Задача обновлена', { taskId });
+
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'ticket',
+            entityId: taskId,
+            action: 'UPDATE',
+            oldValues,
+            newValues,
+            request: req
+        });
+
+        // Получаем обновленную задачу
+        const updatedTicket = await dbAsync.get(
+            `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
+             FROM tickets t 
+             JOIN columns c ON t.column_id = c.id 
+             LEFT JOIN clients cl ON t.client_id = cl.id
+             WHERE t.id = ?`,
+            [taskId]
+        );
+
+        res.json(updatedTicket);
+    } catch (error) {
+        logger.error('Ошибка при обновлении задачи', error, { taskId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Переместить задачу
-router.patch('/:id/move', authenticateToken, validateIdParam, (req, res) => {
-    const taskId = req.params.id;
-    const { column_id, position } = req.body;
+router.patch('/:id/move', authenticateToken, validateId, validateMoveTask, async (req, res) => {
+    try {
+        const taskId = req.params.id;
+        const { column_id, position } = req.body;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('🔄 Запрос на перемещение задачи');
-    console.log('📝 Task ID:', taskId);
-    console.log('📦 Request body:', req.body);
-    console.log('📦 Column ID:', column_id, 'Type:', typeof column_id);
-    console.log('📦 Position:', position, 'Type:', typeof position);
-    console.log('👤 User ID:', req.user.userId || req.user.id);
+        logger.debug('Запрос на перемещение задачи', { taskId, column_id, position });
 
-    if (!column_id && column_id !== 0) {
-        console.error('❌ Отсутствует column_id');
-        return res.status(400).json({ error: 'Колонка обязательна' });
-    }
-    
-    if (position === undefined || position === null) {
-        console.error('❌ Отсутствует position');
-        return res.status(400).json({ error: 'Позиция обязательна' });
-    }
+        // Проверяем, принадлежит ли задача пользователю
+        const ticket = await dbAsync.get(
+            "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
+            [taskId, userId]
+        );
 
-    // Проверяем, принадлежит ли задача пользователю
-    db.get(
-        "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
-        [taskId, req.user.userId],
-        (err, ticket) => {
-            if (err) {
-                console.error('❌ Ошибка поиска задачи:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
-            }
-
-            if (!ticket) {
-                console.log('❌ Задача не найдена или не принадлежит пользователю:', taskId);
-                return res.status(404).json({ error: 'Задача не найдена' });
-            }
-
-            // Обновляем позицию задачи
-            db.run(
-                "UPDATE tickets SET column_id = ?, position = ? WHERE id = ? AND user_id = ?",
-                [column_id, position, taskId, req.user.userId],
-                function(err) {
-                    if (err) {
-                        console.error('❌ Ошибка перемещения задачи:', err);
-                        return res.status(500).json({ error: 'Ошибка перемещения задачи' });
-                    }
-
-                    console.log('✅ Задача перемещена:', taskId);
-                    res.json({ message: 'Задача успешно перемещена' });
-                }
-            );
+        if (!ticket) {
+            logger.warn('Задача не найдена или не принадлежит пользователю', { taskId });
+            return res.status(404).json({ error: 'Задача не найдена' });
         }
-    );
+
+        // Обновляем позицию задачи
+        await dbAsync.run(
+            "UPDATE tickets SET column_id = ?, position = ? WHERE id = ? AND user_id = ?",
+            [column_id, position, taskId, userId]
+        );
+
+        logger.success('Задача перемещена', { taskId, column_id, position });
+        res.json({ message: 'Задача успешно перемещена' });
+    } catch (error) {
+        logger.error('Ошибка при перемещении задачи', error, { taskId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Удалить задачу
-router.delete('/:id', authenticateToken, validateIdParam, (req, res) => {
-    const taskId = req.params.id;
+router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
+    try {
+        const taskId = req.params.id;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('🗑️ Удаление задачи:', taskId);
+        logger.info('Удаление задачи', { taskId });
 
-    db.run(
-        "DELETE FROM tickets WHERE id = ? AND user_id = ?",
-        [taskId, req.user.userId],
-        function(err) {
-            if (err) {
-                console.error('❌ Ошибка удаления задачи:', err);
-                return res.status(500).json({ error: 'Ошибка удаления задачи' });
-            }
+        // Сначала получаем задачу для аудита
+        const ticket = await dbAsync.get(
+            "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
+            [taskId, userId]
+        );
 
-            if (this.changes === 0) {
-                console.log('❌ Задача не найдена или не принадлежит пользователю:', taskId);
-                return res.status(404).json({ error: 'Задача не найдена' });
-            }
-
-            console.log('✅ Задача удалена:', taskId);
-            res.json({ message: 'Задача успешно удалена' });
+        if (!ticket) {
+            logger.warn('Задача не найдена или не принадлежит пользователю', { taskId });
+            return res.status(404).json({ error: 'Задача не найдена' });
         }
-    );
+
+        // Сохраняем старые значения для аудита
+        const oldValues = {
+            title: ticket.title,
+            description: ticket.description || '',
+            column_id: ticket.column_id,
+            position: ticket.position,
+            client_id: ticket.client_id,
+            amount: ticket.amount || 0
+        };
+
+        // Удаляем задачу
+        const result = await dbAsync.run(
+            "DELETE FROM tickets WHERE id = ? AND user_id = ?",
+            [taskId, userId]
+        );
+
+        if (result.changes === 0) {
+            logger.warn('Задача не найдена или не принадлежит пользователю', { taskId });
+            return res.status(404).json({ error: 'Задача не найдена' });
+        }
+
+        logger.success('Задача удалена', { taskId });
+
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'ticket',
+            entityId: taskId,
+            action: 'DELETE',
+            oldValues,
+            request: req
+        });
+
+        res.json({ message: 'Задача успешно удалена' });
+    } catch (error) {
+        logger.error('Ошибка при удалении задачи', error, { taskId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 module.exports = router;

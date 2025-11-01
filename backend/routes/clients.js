@@ -1,209 +1,284 @@
 const express = require('express');
-const db = require('../database');
+const dbAsync = require('../utils/dbAsync');
 const authenticateToken = require('../middleware/auth');
-const { validateClientData, validateIdParam } = require('../middleware/validateRequest');
+const { validateClient, validateId, validateSearchQuery } = require('../middleware/validators');
+const corsMiddleware = require('../middleware/cors');
+const { strictLimiter } = require('../middleware/rateLimiter');
+const { handleDatabaseError } = require('../utils/errorHandler');
+const { buildClientSearchQuery, getClientsCountQuery } = require('../utils/searchFilters');
+const { logger } = require('../utils/logger');
+const { logAudit } = require('../utils/auditLogger');
 
 const router = express.Router();
 
-// Middleware для CORS
-router.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.header('Access-Control-Allow-Credentials', 'true');
-    
-    if (req.method === 'OPTIONS') {
-        return res.sendStatus(200);
-    }
-    next();
-});
+// Middleware для CORS (централизованный)
+router.use(corsMiddleware);
 
-// Получить всех клиентов пользователя
-router.get('/', authenticateToken, (req, res) => {
-    console.log('📋 Получение клиентов для пользователя:', req.user);
-    
-    const userId = req.user.userId || req.user.id;
-    console.log('👤 User ID из токена:', userId, 'req.user:', JSON.stringify(req.user));
-    
-    // Проверяем, что userId существует
-    if (!userId) {
-        console.error('❌ userId отсутствует в токене');
-        return res.status(400).json({ error: 'Некорректный токен авторизации' });
-    }
-    
-    db.all(
-        "SELECT * FROM clients WHERE user_id = ? ORDER BY created_at DESC",
-        [userId],
-        (err, clients) => {
-            if (err) {
-                console.error('❌ Ошибка получения клиентов:', err);
-                return res.status(500).json({ error: 'Ошибка получения клиентов: ' + err.message });
-            }
-            
-            console.log('✅ Найдено клиентов:', clients ? clients.length : 0);
-            res.json(clients || []);
+// Получить всех клиентов пользователя с поиском и фильтрацией
+router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
+    try {
+        logger.info('Получение клиентов для пользователя', { userId: req.user.userId || req.user.id });
+        
+        const userId = req.user.userId || req.user.id;
+        
+        // Проверяем, что userId существует
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
-    );
+
+        // Получаем параметры запроса
+        const filters = {
+            search: req.query.search || '',
+            limit: req.query.limit ? parseInt(req.query.limit) : null,
+            offset: req.query.offset ? parseInt(req.query.offset) : 0,
+            sortBy: req.query.sortBy || 'created_at',
+            sortOrder: req.query.sortOrder || 'DESC'
+        };
+
+        // Строим запрос с фильтрами
+        const { query, params } = buildClientSearchQuery(filters);
+        const allParams = [userId, ...params];
+
+        // Получаем общее количество (для пагинации)
+        const countQuery = getClientsCountQuery(filters);
+        const countParams = [userId, ...countQuery.params];
+
+        // Выполняем запросы параллельно
+        const [clients, countResult] = await Promise.all([
+            dbAsync.all(query, allParams),
+            dbAsync.get(countQuery.query, countParams)
+        ]);
+
+        const total = countResult?.count || 0;
+
+        logger.success(`Найдено клиентов: ${clients?.length || 0} из ${total}`, {
+            found: clients?.length || 0,
+            total: total,
+            filters: filters
+        });
+        
+        res.json({
+            data: clients || [],
+            pagination: {
+                total: total,
+                limit: filters.limit,
+                offset: filters.offset,
+                hasMore: filters.limit ? (filters.offset + (clients?.length || 0)) < total : false
+            }
+        });
+    } catch (error) {
+        logger.error('Ошибка при получении клиентов', error, { userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Получить клиента по ID
-router.get('/:id', authenticateToken, validateIdParam, (req, res) => {
-    const clientId = req.params.id;
-    
-    console.log('📋 Получение клиента:', clientId);
-    
-    db.get(
-        "SELECT * FROM clients WHERE id = ? AND user_id = ?",
-        [clientId, req.user.userId || req.user.id],
-        (err, client) => {
-            if (err) {
-                console.error('❌ Ошибка получения клиента:', err);
-                return res.status(500).json({ error: 'Ошибка получения клиента' });
-            }
-            
-            if (!client) {
-                return res.status(404).json({ error: 'Клиент не найден' });
-            }
-            
-            res.json(client);
+router.get('/:id', authenticateToken, validateId, async (req, res) => {
+    try {
+        const clientId = req.params.id;
+        const userId = req.user.userId || req.user.id;
+        
+        logger.debug('Получение клиента', { clientId });
+        
+        const client = await dbAsync.get(
+            "SELECT * FROM clients WHERE id = ? AND user_id = ?",
+            [clientId, userId]
+        );
+        
+        if (!client) {
+            return res.status(404).json({ error: 'Клиент не найден' });
         }
-    );
+        
+        res.json(client);
+    } catch (error) {
+        logger.error('Ошибка при получении клиента', error, { clientId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Создать нового клиента
-router.post('/', authenticateToken, validateClientData, (req, res) => {
-    const { name, email, phone, company } = req.body;
+router.post('/', authenticateToken, strictLimiter, validateClient, async (req, res) => {
+    try {
+        const { name, email, phone, company } = req.body;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('➕ Создание нового клиента:', name);
-    console.log('📝 Данные клиента:', { name, email, phone, company });
+        logger.info('Создание нового клиента', { name, phone, company });
 
-    if (!name || name.trim().length === 0) {
-        return res.status(400).json({ error: 'Имя клиента обязательно' });
-    }
-
-    const userId = req.user.userId || req.user.id;
-    console.log('👤 User ID из токена:', userId, 'req.user:', JSON.stringify(req.user));
-    
-    // Проверяем, что userId существует
-    if (!userId) {
-        console.error('❌ userId отсутствует в токене');
-        return res.status(400).json({ error: 'Некорректный токен авторизации' });
-    }
-    
-    // Проверяем, что пользователь существует в базе
-    db.get("SELECT id FROM users WHERE id = ?", [userId], (err, user) => {
-        if (err) {
-            console.error('❌ Ошибка проверки пользователя:', err);
-            return res.status(500).json({ error: 'Ошибка проверки пользователя' });
+        // Проверяем, что userId существует
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
         
+        // Проверяем, что пользователь существует в базе
+        const user = await dbAsync.get("SELECT id FROM users WHERE id = ?", [userId]);
+        
         if (!user) {
-            console.error('❌ Пользователь с ID', userId, 'не найден в базе');
+            logger.error('Пользователь не найден в базе', null, { userId });
             return res.status(400).json({ error: 'Пользователь не найден. Выполните повторный вход.' });
         }
         
         // Создаем клиента
-        db.run(
-        "INSERT INTO clients (name, email, phone, company, user_id) VALUES (?, ?, ?, ?, ?)",
-        [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', userId],
-        function(err) {
-            if (err) {
-                console.error('❌ Ошибка создания клиента:', err);
-                console.error('❌ Детали ошибки:', {
-                    code: err.code,
-                    errno: err.errno,
-                    message: err.message,
-                    sql: err.sql,
-                    params: [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', userId]
-                });
-                return res.status(500).json({ error: 'Ошибка создания клиента: ' + err.message });
-            }
+        const result = await dbAsync.run(
+            "INSERT INTO clients (name, email, phone, company, user_id) VALUES (?, ?, ?, ?, ?)",
+            [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', userId]
+        );
 
-            console.log('✅ Клиент создан с ID:', this.lastID);
+        logger.success('Клиент создан', { clientId: result.lastID });
 
-            // Получаем созданного клиента
-            db.get(
-                "SELECT * FROM clients WHERE id = ?",
-                [this.lastID],
-                (err, client) => {
-                    if (err) {
-                        console.error('❌ Ошибка получения созданного клиента:', err);
-                        return res.status(500).json({ error: 'Ошибка получения клиента: ' + err.message });
-                    }
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'client',
+            entityId: result.lastID,
+            action: 'CREATE',
+            newValues: {
+                name: name.trim(),
+                email: email?.trim() || '',
+                phone: phone?.trim() || '',
+                company: company?.trim() || ''
+            },
+            request: req
+        });
 
-                    res.status(201).json(client);
-                }
-            );
-        }
-    );
-    });
+        // Получаем созданного клиента
+        const client = await dbAsync.get(
+            "SELECT * FROM clients WHERE id = ?",
+            [result.lastID]
+        );
+
+        res.status(201).json(client);
+    } catch (error) {
+        logger.error('Ошибка при создании клиента', error, { userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Обновить клиента
-router.put('/:id', authenticateToken, validateIdParam, validateClientData, (req, res) => {
-    const clientId = req.params.id;
-    const { name, email, phone, company } = req.body;
+router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient, async (req, res) => {
+    try {
+        const clientId = req.params.id;
+        const { name, email, phone, company } = req.body;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('✏️ Обновление клиента:', clientId);
+        logger.info('Обновление клиента', { clientId });
 
-    // Валидация уже выполнена в middleware
+        // Сначала получаем текущего клиента для аудита
+        const oldClient = await dbAsync.get(
+            "SELECT * FROM clients WHERE id = ? AND user_id = ?",
+            [clientId, userId]
+        );
 
-    db.run(
-        "UPDATE clients SET name = ?, email = ?, phone = ?, company = ? WHERE id = ? AND user_id = ?",
-        [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', clientId, req.user.userId || req.user.id],
-        function(err) {
-            if (err) {
-                console.error('❌ Ошибка обновления клиента:', err);
-                return res.status(500).json({ error: 'Ошибка обновления клиента' });
-            }
-
-            if (this.changes === 0) {
-                return res.status(404).json({ error: 'Клиент не найден' });
-            }
-
-            console.log('✅ Клиент обновлен:', clientId);
-
-            // Получаем обновленного клиента
-            db.get(
-                "SELECT * FROM clients WHERE id = ?",
-                [clientId],
-                (err, client) => {
-                    if (err) {
-                        console.error('❌ Ошибка получения обновленного клиента:', err);
-                        return res.status(500).json({ error: 'Ошибка получения клиента' });
-                    }
-
-                    res.json(client);
-                }
-            );
+        if (!oldClient) {
+            return res.status(404).json({ error: 'Клиент не найден' });
         }
-    );
+
+        const oldValues = {
+            name: oldClient.name,
+            email: oldClient.email || '',
+            phone: oldClient.phone || '',
+            company: oldClient.company || ''
+        };
+
+        const newValues = {
+            name: name.trim(),
+            email: email?.trim() || '',
+            phone: phone?.trim() || '',
+            company: company?.trim() || ''
+        };
+
+        // Обновляем клиента
+        const result = await dbAsync.run(
+            "UPDATE clients SET name = ?, email = ?, phone = ?, company = ? WHERE id = ? AND user_id = ?",
+            [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', clientId, userId]
+        );
+
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Клиент не найден' });
+        }
+
+        logger.success('Клиент обновлен', { clientId });
+
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'client',
+            entityId: clientId,
+            action: 'UPDATE',
+            oldValues,
+            newValues,
+            request: req
+        });
+
+        // Получаем обновленного клиента
+        const client = await dbAsync.get(
+            "SELECT * FROM clients WHERE id = ?",
+            [clientId]
+        );
+
+        res.json(client);
+    } catch (error) {
+        logger.error('Ошибка при обновлении клиента', error, { clientId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Удалить клиента
-router.delete('/:id', authenticateToken, validateIdParam, (req, res) => {
-    const clientId = req.params.id;
+router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
+    try {
+        const clientId = req.params.id;
+        const userId = req.user.userId || req.user.id;
 
-    console.log('🗑️ Удаление клиента:', clientId);
+        logger.info('Удаление клиента', { clientId });
 
-    db.run(
-        "DELETE FROM clients WHERE id = ? AND user_id = ?",
-        [clientId, req.user.userId || req.user.id],
-        function(err) {
-            if (err) {
-                console.error('❌ Ошибка удаления клиента:', err);
-                return res.status(500).json({ error: 'Ошибка удаления клиента' });
-            }
+        // Сначала получаем клиента для аудита
+        const client = await dbAsync.get(
+            "SELECT * FROM clients WHERE id = ? AND user_id = ?",
+            [clientId, userId]
+        );
 
-            if (this.changes === 0) {
-                console.log('❌ Клиент не найден или не принадлежит пользователю:', clientId);
-                return res.status(404).json({ error: 'Клиент не найден' });
-            }
-
-            console.log('✅ Клиент удален:', clientId);
-            res.json({ message: 'Клиент успешно удален' });
+        if (!client) {
+            logger.warn('Клиент не найден или не принадлежит пользователю', { clientId });
+            return res.status(404).json({ error: 'Клиент не найден' });
         }
-    );
+
+        // Сохраняем старые значения для аудита
+        const oldValues = {
+            name: client.name,
+            email: client.email || '',
+            phone: client.phone || '',
+            company: client.company || ''
+        };
+
+        // Удаляем клиента
+        const result = await dbAsync.run(
+            "DELETE FROM clients WHERE id = ? AND user_id = ?",
+            [clientId, userId]
+        );
+
+        if (result.changes === 0) {
+            logger.warn('Клиент не найден или не принадлежит пользователю', { clientId });
+            return res.status(404).json({ error: 'Клиент не найден' });
+        }
+
+        logger.success('Клиент удален', { clientId });
+
+        // Логируем в audit_log
+        logAudit({
+            userId: userId,
+            entityType: 'client',
+            entityId: clientId,
+            action: 'DELETE',
+            oldValues,
+            request: req
+        });
+
+        res.json({ message: 'Клиент успешно удален' });
+    } catch (error) {
+        logger.error('Ошибка при удалении клиента', error, { clientId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 module.exports = router;

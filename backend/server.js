@@ -4,15 +4,17 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const compression = require('compression');
 const path = require('path');
+const { logger } = require('./utils/logger');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Проверка обязательных переменных окружения
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'your-super-secret-key-change-this-in-production-min-32-chars') {
-    console.error('❌ КРИТИЧНО: JWT_SECRET не установлен! Установите уникальный секрет в .env файле');
-    console.error('Создайте файл backend/.env и добавьте: JWT_SECRET=ваш-уникальный-секрет-минимум-32-символа');
+// Проверка обязательных переменных окружения (пропускаем в тестовом окружении)
+if (process.env.NODE_ENV !== 'test' && (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'your-super-secret-key-change-this-in-production-min-32-chars')) {
+    logger.error('КРИТИЧНО: JWT_SECRET не установлен! Установите уникальный секрет в .env файле');
+    logger.error('Создайте файл backend/.env и добавьте: JWT_SECRET=ваш-уникальный-секрет-минимум-32-символа');
     process.exit(1);
 }
 
@@ -28,6 +30,8 @@ app.use(helmet({
                 "https://code.jquery.com",
                 "https://cdn.jsdelivr.net"
             ],
+            // Явно запрещаем inline event handlers для безопасности
+            scriptSrcAttr: ["'none'"],
             styleSrc: [
                 "'self'",
                 "'unsafe-inline'",
@@ -37,6 +41,7 @@ app.use(helmet({
             ],
             fontSrc: [
                 "'self'",
+                "data:",
                 "https://fonts.gstatic.com",
                 "https://cdnjs.cloudflare.com"
             ],
@@ -64,23 +69,36 @@ app.use(cors({
     credentials: true
 }));
 
+// Compression middleware для сжатия статических файлов и ответов
+app.use(compression({
+    filter: (req, res) => {
+        // Не сжимать для некоторых типов запросов
+        if (req.headers['x-no-compression']) {
+            return false;
+        }
+        // Использовать стандартную фильтрацию compression
+        return compression.filter(req, res);
+    },
+    level: process.env.NODE_ENV === 'production' ? 6 : 1 // Более агрессивное сжатие в production
+}));
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Логирование запросов (без чувствительных данных)
+// Rate limiting для всех API запросов
+const { apiLimiter } = require('./middleware/rateLimiter');
+app.use('/api', apiLimiter);
+
+// Безопасное логирование запросов (без чувствительных данных)
+const { logRequest } = require('./utils/logger');
 app.use((req, res, next) => {
-    const logInfo = {
-        timestamp: new Date().toISOString(),
-        method: req.method,
-        path: req.path,
-        ip: req.ip
-    };
-    console.log(JSON.stringify(logInfo));
+    const logInfo = logRequest(req);
+    logger.debug('HTTP запрос', logInfo);
     next();
 });
 
 // Подключение к базе данных
-const db = require('./database');
+const db = require('./config/database');
 
 // Middleware аутентификации
 const authenticateToken = require('./middleware/auth');
@@ -90,11 +108,37 @@ const authRoutes = require('./routes/auth');
 const ticketsRoutes = require('./routes/tickets');
 const columnsRoutes = require('./routes/columns');
 const clientsRoutes = require('./routes/clients');
+const projectsRoutes = require('./routes/projects');
+const auditRoutes = require('./routes/audit');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tickets', authenticateToken, ticketsRoutes);
 app.use('/api/columns', authenticateToken, columnsRoutes);
 app.use('/api/clients', authenticateToken, clientsRoutes);
+app.use('/api/projects', authenticateToken, projectsRoutes);
+app.use('/api/audit', authenticateToken, auditRoutes);
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+    // Проверяем подключение к БД
+    db.get('SELECT 1', (err) => {
+        if (err) {
+            return res.status(503).json({ 
+                status: 'error',
+                message: 'Database connection failed',
+                timestamp: new Date().toISOString()
+            });
+        }
+        
+        res.json({ 
+            status: 'ok',
+            message: 'Server is healthy',
+            timestamp: new Date().toISOString(),
+            uptime: process.uptime(),
+            environment: process.env.NODE_ENV || 'development'
+        });
+    });
+});
 
 // Тестовый маршрут
 app.get('/api/test', (req, res) => {
@@ -109,7 +153,8 @@ app.get('/api/test', (req, res) => {
             'POST /api/tickets',
             'GET /api/columns',
             'GET /api/clients',
-            'POST /api/clients'
+            'POST /api/clients',
+            'GET /api/health'
         ]
     });
 });
@@ -126,16 +171,27 @@ app.get('*', (req, res) => {
 const { errorHandler } = require('./utils/errorHandler');
 app.use(errorHandler);
 
-// Запуск сервера
-app.listen(PORT, () => {
-    console.log(`🚀 Сервер запущен на http://localhost:${PORT}`);
-    console.log(`📁 Статические файлы: ${path.join(__dirname, '../frontend')}`);
-    console.log('🔗 Доступные маршруты:');
-    console.log('   POST /api/auth/register - Регистрация');
-    console.log('   POST /api/auth/login - Вход');
-    console.log('   GET /api/auth/verify - Проверка токена');
-    console.log('   GET /api/test - Тест API');
-});
+// Запуск сервера (не запускаем в тестовом окружении)
+if (process.env.NODE_ENV !== 'test') {
+    app.listen(PORT, () => {
+        logger.success('Сервер запущен', {
+            port: PORT,
+            url: `http://localhost:${PORT}`,
+            staticFiles: path.join(__dirname, '../frontend'),
+            environment: process.env.NODE_ENV || 'development'
+        });
+        
+        logger.info('Доступные маршруты', {
+            routes: [
+                'POST /api/auth/register - Регистрация',
+                'POST /api/auth/login - Вход',
+                'GET /api/auth/verify - Проверка токена',
+                'GET /api/test - Тест API',
+                'GET /api/health - Health check'
+            ]
+        });
+    });
+}
 
 module.exports = app;
 

@@ -1,9 +1,10 @@
 const jwt = require('jsonwebtoken');
+const { logger } = require('../utils/logger');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
 if (!JWT_SECRET) {
-    console.error('❌ JWT_SECRET не установлен в переменных окружения!');
+    logger.error('JWT_SECRET не установлен в переменных окружения!');
     process.exit(1);
 }
 
@@ -11,20 +12,20 @@ function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
 
-    console.log('🔐 Проверка токена:', token ? 'присутствует' : 'отсутствует');
+    logger.debug('Проверка токена', { hasToken: !!token, path: req.path });
 
     if (!token) {
-        console.log('❌ Токен не предоставлен');
+        logger.warn('Токен не предоставлен', { path: req.path });
         return res.status(401).json({ error: 'Токен доступа не предоставлен' });
     }
 
     jwt.verify(token, JWT_SECRET, (err, user) => {
         if (err) {
-            console.log('❌ Недействительный токен:', err.message);
+            logger.warn('Недействительный токен', { error: err.message, path: req.path });
             return res.status(403).json({ error: 'Недействительный токен' });
         }
 
-            console.log('✅ Токен действителен');
+        logger.debug('Токен действителен', { userId: user.userId || user.id, path: req.path });
         req.user = user;
         next();
     });

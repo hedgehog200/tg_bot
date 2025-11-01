@@ -6,6 +6,7 @@ node_modules/
 *.db
 *.sqlite
 *.sqlite3
+test.db
 
 # Environment variables
 .env

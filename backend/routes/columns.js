@@ -1,178 +1,261 @@
 const express = require('express');
-const db = require('../database');
+const dbAsync = require('../utils/dbAsync');
 const authenticateToken = require('../middleware/auth');
+const { validateColumn, validateId } = require('../middleware/validators');
+const corsMiddleware = require('../middleware/cors');
+const { strictLimiter } = require('../middleware/rateLimiter');
+const { handleDatabaseError } = require('../utils/errorHandler');
+const { logger } = require('../utils/logger');
+const { getCachedColumns, invalidateColumnsCache } = require('../utils/cache');
 
 const router = express.Router();
 
-// Middleware для CORS
-router.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.header('Access-Control-Allow-Credentials', 'true');
+// Middleware для CORS (централизованный)
+router.use(corsMiddleware);
+
+// Получить все колонки текущего пользователя (с кешированием)
+router.get('/', authenticateToken, async (req, res) => {
+    const userId = req.user?.userId || req.user?.id;
     
-    if (req.method === 'OPTIONS') {
-        return res.sendStatus(200);
+    if (!userId) {
+        logger.error('userId отсутствует в токене', null, { user: req.user });
+        return res.status(400).json({ error: 'Некорректный токен авторизации' });
     }
-    next();
+    
+    logger.info('Получение колонок пользователя', { userId });
+    
+    try {
+        const columns = await getCachedColumns(userId, async () => {
+            return await dbAsync.all("SELECT * FROM columns WHERE user_id = ? ORDER BY position", [userId]);
+        });
+        
+        // Если у пользователя нет колонок, создаем колонки по умолчанию
+        if (columns.length === 0) {
+            logger.info('У пользователя нет колонок, создание колонок по умолчанию', { userId });
+            try {
+                await createDefaultColumns(userId);
+                // Повторно загружаем колонки
+                const newColumns = await getCachedColumns(userId, async () => {
+                    return await dbAsync.all("SELECT * FROM columns WHERE user_id = ? ORDER BY position", [userId]);
+                });
+                logger.success(`Найдено колонок: ${newColumns.length}`, { count: newColumns.length });
+                return res.json(newColumns);
+            } catch (defaultErr) {
+                logger.error('Ошибка создания колонок по умолчанию', defaultErr, { userId });
+                // Не возвращаем ошибку, просто возвращаем пустой массив
+                return res.json([]);
+            }
+        }
+        
+        logger.success(`Найдено колонок: ${columns.length}`, { count: columns.length, cached: true });
+        res.json(columns);
+    } catch (err) {
+        return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
+    }
 });
 
-// Получить все колонки
-router.get('/', authenticateToken, (req, res) => {
-    console.log('📋 Получение колонок');
-    
-    db.all(
-        "SELECT * FROM columns ORDER BY position",
-        [],
-        (err, columns) => {
-            if (err) {
-                console.error('❌ Ошибка получения колонок:', err);
-                return res.status(500).json({ error: 'Ошибка получения колонок' });
-            }
-            
-            console.log('✅ Найдено колонок:', columns.length);
-            res.json(columns);
+// Создать колонки по умолчанию для нового пользователя
+async function createDefaultColumns(userId) {
+    try {
+        // Проверяем, существует ли пользователь
+        const user = await dbAsync.get("SELECT id FROM users WHERE id = ?", [userId]);
+        
+        if (!user) {
+            logger.error('Пользователь не найден при создании колонок по умолчанию', null, { userId });
+            throw new Error(`Пользователь с ID ${userId} не найден`);
         }
-    );
-});
+        
+        const defaultColumns = [
+            { name: 'Лиды', position: 1 },
+            { name: 'Квалификация', position: 2 },
+            { name: 'Предложение', position: 3 },
+            { name: 'Переговоры', position: 4 },
+            { name: 'Согласование', position: 5 },
+            { name: 'Закрыто', position: 6 }
+        ];
+
+        // Создаем все колонки параллельно
+        const results = await Promise.all(
+            defaultColumns.map(column =>
+                dbAsync.run(
+                    "INSERT INTO columns (name, position, user_id) VALUES (?, ?, ?)",
+                    [column.name, column.position, userId]
+                )
+            )
+        );
+
+        logger.debug('Созданы колонки по умолчанию', { 
+            count: results.length,
+            userId 
+        });
+
+        invalidateColumnsCache(userId);
+    } catch (error) {
+        logger.error('Ошибка создания колонок по умолчанию', error, { userId });
+        invalidateColumnsCache(userId);
+        throw error;
+    }
+}
 
 // Создать новую колонку
-router.post('/', authenticateToken, (req, res) => {
-    const { name } = req.body;
+router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, res) => {
+    try {
+        const userId = req.user?.userId || req.user?.id;
+        const { name } = req.body;
 
-    console.log('➕ Создание новой колонки:', name);
+        logger.info('Создание новой колонки', { name, userId });
 
-    if (!name || name.trim().length === 0) {
-        return res.status(400).json({ error: 'Название колонки обязательно' });
-    }
-
-    // Получаем максимальную позицию
-    db.get(
-        "SELECT MAX(position) as max_position FROM columns",
-        [],
-        (err, row) => {
-            if (err) {
-                console.error('❌ Ошибка получения позиции:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
-            }
-
-            const position = (row.max_position || 0) + 1;
-
-            db.run(
-                "INSERT INTO columns (name, position) VALUES (?, ?)",
-                [name.trim(), position],
-                function(err) {
-                    if (err) {
-                        console.error('❌ Ошибка создания колонки:', err);
-                        return res.status(500).json({ error: 'Ошибка создания колонки' });
-                    }
-
-                    console.log('✅ Колонка создана с ID:', this.lastID);
-
-                    // Получаем созданную колонку
-                    db.get(
-                        "SELECT * FROM columns WHERE id = ?",
-                        [this.lastID],
-                        (err, column) => {
-                            if (err) {
-                                console.error('❌ Ошибка получения созданной колонки:', err);
-                                return res.status(500).json({ error: 'Ошибка получения колонки' });
-                            }
-
-                            res.status(201).json(column);
-                        }
-                    );
-                }
-            );
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
-    );
+
+        // Проверяем, существует ли пользователь
+        const user = await dbAsync.get("SELECT id, username FROM users WHERE id = ?", [userId]);
+        
+        if (!user || !user.id) {
+            logger.error('Пользователь не найден в БД', null, { 
+                userId, 
+                tokenUser: req.user,
+                foundUser: user
+            });
+            return res.status(400).json({ 
+                error: `Пользователь с ID ${userId} не найден в базе данных. Пожалуйста, войдите заново или создайте нового пользователя.` 
+            });
+        }
+
+        // Получаем максимальную позицию для текущего пользователя
+        const row = await dbAsync.get(
+            "SELECT MAX(position) as max_position FROM columns WHERE user_id = ?",
+            [userId]
+        );
+
+        const position = (row && row.max_position !== null) ? row.max_position + 1 : 1;
+
+        // Создаем колонку
+        const result = await dbAsync.run(
+            "INSERT INTO columns (name, position, user_id) VALUES (?, ?, ?)",
+            [name.trim(), position, userId]
+        );
+
+        logger.success('Колонка создана', { columnId: result.lastID, userId });
+
+        // Инвалидируем кеш колонок пользователя
+        invalidateColumnsCache(userId);
+
+        // Получаем созданную колонку
+        const column = await dbAsync.get(
+            "SELECT * FROM columns WHERE id = ? AND user_id = ?",
+            [result.lastID, userId]
+        );
+
+        res.status(201).json(column);
+    } catch (error) {
+        logger.error('Ошибка при создании колонки', error, { 
+            userId: req.user?.userId,
+            errorMessage: error.message,
+            errorCode: error.code
+        });
+
+        // Обработка специфичных ошибок
+        if (error.message && error.message.includes('no such column: user_id')) {
+            return res.status(500).json({ 
+                error: 'База данных не обновлена. Запустите миграцию: npm run migrate-columns-user-id' 
+            });
+        }
+
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Обновить колонку
-router.put('/:id', authenticateToken, (req, res) => {
-    const columnId = parseInt(req.params.id);
-    const { name } = req.body;
+router.put('/:id', authenticateToken, strictLimiter, validateId, validateColumn, async (req, res) => {
+    try {
+        const userId = req.user?.userId || req.user?.id;
+        const columnId = req.params.id;
+        const { name } = req.body;
 
-    console.log('✏️ Обновление колонки:', columnId);
-
-    if (!name || name.trim().length === 0) {
-        return res.status(400).json({ error: 'Название колонки обязательно' });
-    }
-
-    db.run(
-        "UPDATE columns SET name = ? WHERE id = ?",
-        [name.trim(), columnId],
-        function(err) {
-            if (err) {
-                console.error('❌ Ошибка обновления колонки:', err);
-                return res.status(500).json({ error: 'Ошибка обновления колонки' });
-            }
-
-            if (this.changes === 0) {
-                return res.status(404).json({ error: 'Колонка не найдена' });
-            }
-
-            console.log('✅ Колонка обновлена:', columnId);
-
-            // Получаем обновленную колонку
-            db.get(
-                "SELECT * FROM columns WHERE id = ?",
-                [columnId],
-                (err, column) => {
-                    if (err) {
-                        console.error('❌ Ошибка получения обновленной колонки:', err);
-                        return res.status(500).json({ error: 'Ошибка получения колонки' });
-                    }
-
-                    res.json(column);
-                }
-            );
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
-    );
+
+        logger.info('Обновление колонки', { columnId, userId });
+
+        // Обновляем колонку
+        const result = await dbAsync.run(
+            "UPDATE columns SET name = ? WHERE id = ? AND user_id = ?",
+            [name.trim(), columnId, userId]
+        );
+
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Колонка не найдена' });
+        }
+
+        logger.success('Колонка обновлена', { columnId, userId });
+
+        // Инвалидируем кеш колонок пользователя
+        invalidateColumnsCache(userId);
+
+        // Получаем обновленную колонку
+        const column = await dbAsync.get(
+            "SELECT * FROM columns WHERE id = ? AND user_id = ?",
+            [columnId, userId]
+        );
+
+        res.json(column);
+    } catch (error) {
+        logger.error('Ошибка при обновлении колонки', error, { columnId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 // Удалить колонку
-router.delete('/:id', authenticateToken, (req, res) => {
-    const columnId = parseInt(req.params.id);
+router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
+    try {
+        const userId = req.user?.userId || req.user?.id;
+        const columnId = req.params.id;
 
-    console.log('🗑️ Удаление колонки:', columnId);
-
-    // Проверяем, есть ли задачи в этой колонке
-    db.get(
-        "SELECT COUNT(*) as count FROM tickets WHERE column_id = ?",
-        [columnId],
-        (err, row) => {
-            if (err) {
-                console.error('❌ Ошибка проверки задач в колонке:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
-            }
-
-            if (row.count > 0) {
-                console.log('❌ Нельзя удалить колонку с задачами:', columnId);
-                return res.status(400).json({ 
-                    error: `Нельзя удалить колонку, содержащую ${row.count} задач(и)` 
-                });
-            }
-
-            db.run(
-                "DELETE FROM columns WHERE id = ?",
-                [columnId],
-                function(err) {
-                    if (err) {
-                        console.error('❌ Ошибка удаления колонки:', err);
-                        return res.status(500).json({ error: 'Ошибка удаления колонки' });
-                    }
-
-                    if (this.changes === 0) {
-                        return res.status(404).json({ error: 'Колонка не найдена' });
-                    }
-
-                    console.log('✅ Колонка удалена:', columnId);
-                    res.json({ message: 'Колонка успешно удалена' });
-                }
-            );
+        if (!userId) {
+            logger.error('userId отсутствует в токене', null, { user: req.user });
+            return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
-    );
+
+        logger.info('Удаление колонки', { columnId, userId });
+
+        // Проверяем, есть ли задачи в этой колонке у текущего пользователя
+        const row = await dbAsync.get(
+            "SELECT COUNT(*) as count FROM tickets WHERE column_id = ? AND user_id = ?",
+            [columnId, userId]
+        );
+
+        if (row.count > 0) {
+            logger.warn('Нельзя удалить колонку с задачами', { columnId, tasksCount: row.count, userId });
+            return res.status(400).json({ 
+                error: `Нельзя удалить колонку, содержащую ${row.count} задач(и)` 
+            });
+        }
+
+        // Удаляем колонку
+        const result = await dbAsync.run(
+            "DELETE FROM columns WHERE id = ? AND user_id = ?",
+            [columnId, userId]
+        );
+
+        if (result.changes === 0) {
+            return res.status(404).json({ error: 'Колонка не найдена' });
+        }
+
+        logger.success('Колонка удалена', { columnId, userId });
+
+        // Инвалидируем кеш колонок пользователя
+        invalidateColumnsCache(userId);
+
+        res.json({ message: 'Колонка успешно удалена' });
+    } catch (error) {
+        logger.error('Ошибка при удалении колонки', error, { columnId: req.params.id, userId: req.user?.userId });
+        return handleDatabaseError(error, res, process.env.NODE_ENV === 'production');
+    }
 });
 
 module.exports = router;

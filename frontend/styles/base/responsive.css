@@ -1,22 +1,29 @@
 /* Адаптивность */
+/* Колонки адаптивно подстраиваются под ширину страницы */
 @media (max-width: 1400px) {
     .columns-container {
-        grid-template-columns: repeat(4, 1fr);
-        gap: 20px;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+        padding: 0 16px;
     }
 }
 
 @media (max-width: 1200px) {
     .columns-container {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: 16px;
     }
 }
 
 @media (max-width: 900px) {
     .columns-container {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 12px;
+        padding: 0 12px;
+    }
+    
+    .column {
+        min-width: 240px;
     }
 }
 
@@ -37,7 +44,13 @@
     
     .columns-container {
         grid-template-columns: 1fr;
-        gap: 16px;
+        gap: 12px;
+        padding: 0 12px;
+    }
+    
+    .column {
+        min-width: 100%;
+        width: 100%;
     }
     
     .app-header {
@@ -168,11 +181,13 @@
     .columns-container {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
     }
     
     .column {
         break-inside: avoid;
         margin-bottom: 20px;
+        min-width: auto;
     }
     
     .task-card {

@@ -2,14 +2,17 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
-const db = require('../database');
+const db = require('../config/database');
 const { validateRegistrationData } = require('../middleware/validateRequest');
+const corsMiddleware = require('../middleware/cors');
+const { logger } = require('../utils/logger');
+const { handleDatabaseError } = require('../utils/errorHandler');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
 
 if (!JWT_SECRET) {
-    console.error('❌ JWT_SECRET не установлен в переменных окружения!');
+    logger.error('JWT_SECRET не установлен в переменных окружения!');
     process.exit(1);
 }
 
@@ -22,18 +25,8 @@ const authLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// Middleware для CORS
-router.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', 'http://localhost:3000');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-    res.header('Access-Control-Allow-Credentials', 'true');
-    
-    if (req.method === 'OPTIONS') {
-        return res.sendStatus(200);
-    }
-    next();
-});
+// Middleware для CORS (централизованный)
+router.use(corsMiddleware);
 
 // Эндпоинт для проверки доступности API
 router.get('/test', (req, res) => {
@@ -44,7 +37,7 @@ router.get('/test', (req, res) => {
 router.post('/register', authLimiter, validateRegistrationData, async (req, res) => {
     const { username, password } = req.body;
 
-    console.log('📝 Попытка регистрации');
+    logger.info('Попытка регистрации', { username });
 
     if (!username || !password) {
         return res.status(400).json({ error: 'Логин и пароль обязательны' });
@@ -56,12 +49,11 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
         // Проверяем, существует ли пользователь
         db.get("SELECT id FROM users WHERE username = ?", [username], async (err, row) => {
             if (err) {
-                console.error('❌ Ошибка проверки пользователя:', err);
-                return res.status(500).json({ error: 'Ошибка сервера' });
+                return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
             }
 
             if (row) {
-                console.log('❌ Пользователь уже существует:', username);
+                logger.warn('Пользователь уже существует', { username });
                 return res.status(400).json({ error: 'Пользователь с таким логином уже существует' });
             }
 
@@ -75,12 +67,11 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
                 [username, hashedPassword],
                 function(err) {
                     if (err) {
-                        console.error('❌ Ошибка создания пользователя:', err);
-                        return res.status(500).json({ error: 'Ошибка создания пользователя' });
+                        return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
                     }
 
                     const userId = this.lastID;
-                    console.log('✅ Пользователь создан, ID:', userId);
+                    logger.success('Пользователь создан', { userId, username });
 
                     // Создаем JWT токен
                     const token = jwt.sign(
@@ -98,7 +89,7 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
             );
         });
     } catch (error) {
-        console.error('❌ Ошибка при регистрации:', error);
+        logger.error('Ошибка при регистрации', error);
         res.status(500).json({ error: 'Ошибка сервера' });
     }
 });
@@ -107,7 +98,7 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
 router.post('/login', authLimiter, (req, res) => {
     const { username, password } = req.body;
 
-    console.log('🔑 Попытка входа');
+    logger.info('Попытка входа', { username });
 
     if (!username || !password) {
         return res.status(400).json({ error: 'Логин и пароль обязательны' });
@@ -116,12 +107,11 @@ router.post('/login', authLimiter, (req, res) => {
     // Находим пользователя
     db.get("SELECT * FROM users WHERE username = ?", [username], async (err, user) => {
         if (err) {
-            console.error('❌ Ошибка поиска пользователя');
-            return res.status(500).json({ error: 'Ошибка сервера' });
+            return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
         }
 
         if (!user) {
-            console.log('❌ Пользователь не найден');
+            logger.warn('Пользователь не найден при входе', { username });
             return res.status(401).json({ error: 'Неверный логин или пароль' });
         }
 
@@ -130,11 +120,11 @@ router.post('/login', authLimiter, (req, res) => {
             const isValidPassword = await bcrypt.compare(password, user.password);
 
             if (!isValidPassword) {
-                console.log('❌ Неверный пароль');
+                logger.warn('Неверный пароль', { username });
                 return res.status(401).json({ error: 'Неверный логин или пароль' });
             }
 
-            console.log('✅ Успешный вход');
+            logger.success('Успешный вход', { userId: user.id, username });
 
             // Создаем JWT токен
             const token = jwt.sign(
@@ -149,7 +139,7 @@ router.post('/login', authLimiter, (req, res) => {
                 user: { id: user.id, username: user.username }
             });
         } catch (error) {
-            console.error('❌ Ошибка при проверке пароля');
+            logger.error('Ошибка при проверке пароля', error);
             res.status(500).json({ error: 'Ошибка сервера' });
         }
     });

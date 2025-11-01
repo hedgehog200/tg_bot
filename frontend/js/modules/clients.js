@@ -137,7 +137,8 @@ export class ClientsModule {
     updateClientSelect(selectElement) {
         if (!selectElement || !this.clients) return;
 
-        selectElement.innerHTML = '<option value="">-- Выберите клиента --</option>' +
+        const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+        selectElement.innerHTML = `<option value="">${t('client.form.selectClientPlaceholder')}</option>` +
             this.clients.map(client => 
                 `<option value="${client.id}">${client.name}${client.company ? ` (${client.company})` : ''}</option>`
             ).join('');
@@ -168,6 +169,49 @@ export class ClientsModule {
         
         modal.classList.add('show');
         this.renderClientsList();
+        
+        // Добавляем обработчики для кнопок внутри модального окна
+        this.setupClientsModalHandlers();
+    }
+    
+    /**
+     * Настройка обработчиков модального окна клиентов
+     */
+    setupClientsModalHandlers() {
+        // Кнопка "Добавить клиента" внутри модального окна
+        const addClientBtn = document.getElementById('addClientBtn');
+        if (addClientBtn) {
+            // Удаляем старые обработчики, если есть
+            const newAddBtn = addClientBtn.cloneNode(true);
+            addClientBtn.parentNode.replaceChild(newAddBtn, addClientBtn);
+            
+            newAddBtn.addEventListener('click', () => {
+                console.log('➕ Добавить нового клиента');
+                this.showClientForm(null);
+            });
+        }
+        
+        // Кнопка закрытия модального окна
+        const closeBtn = document.getElementById('closeClientsModal');
+        if (closeBtn) {
+            // Удаляем старые обработчики
+            const newCloseBtn = closeBtn.cloneNode(true);
+            closeBtn.parentNode.replaceChild(newCloseBtn, closeBtn);
+            
+            newCloseBtn.addEventListener('click', () => {
+                this.hideClientsModal();
+            });
+        }
+        
+        // Закрытие при клике на overlay
+        const modal = document.getElementById('clientsModal');
+        if (modal) {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    this.hideClientsModal();
+                }
+            });
+        }
     }
     
     /**
@@ -193,27 +237,63 @@ export class ClientsModule {
         const clients = this.app.clients || [];
         console.log('📋 Рендерим список клиентов:', clients.length);
         
+        const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+        
         if (clients.length === 0) {
-            clientsList.innerHTML = '<li class="empty-state"><i class="fas fa-user-plus"></i> <p>Нет клиентов</p></li>';
+            const emptyText = t('client.empty');
+            clientsList.innerHTML = `<li class="empty-state"><i class="fas fa-user-plus"></i> <p>${emptyText}</p></li>`;
             return;
         }
         
-        clientsList.innerHTML = clients.map(client => `
-            <li class="client-item" data-client-id="${client.id}">
-                <div class="client-info">
-                    <strong>${this.escapeHtml(client.name)}</strong>
-                    ${client.company ? `<span class="client-company">${this.escapeHtml(client.company)}</span>` : ''}
-                </div>
-                <div class="client-actions">
-                    <button class="edit-client" data-client-id="${client.id}">
-                        <i class="fas fa-edit"></i>
-                    </button>
-                    <button class="delete-client" data-client-id="${client.id}">
-                        <i class="fas fa-trash"></i>
-                    </button>
-                </div>
-            </li>
-        `).join('');
+        // Очищаем список и создаем элементы правильно
+        clientsList.innerHTML = '';
+        
+        clients.forEach(client => {
+            const item = document.createElement('li');
+            item.className = 'client-item';
+            item.dataset.clientId = client.id;
+            
+            const clientInfo = document.createElement('div');
+            clientInfo.className = 'client-info';
+            
+            const nameDiv = document.createElement('div');
+            nameDiv.className = 'client-name';
+            nameDiv.textContent = client.name || '';
+            
+            clientInfo.appendChild(nameDiv);
+            
+            if (client.company) {
+                const companyDiv = document.createElement('div');
+                companyDiv.className = 'client-company';
+                companyDiv.textContent = client.company;
+                clientInfo.appendChild(companyDiv);
+            }
+            
+            const actionsDiv = document.createElement('div');
+            actionsDiv.className = 'client-actions';
+            
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            
+            const editBtn = document.createElement('button');
+            editBtn.className = 'edit-client';
+            editBtn.dataset.clientId = client.id;
+            editBtn.title = t('common.edit');
+            editBtn.innerHTML = '<i class="fas fa-edit"></i>';
+            
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'delete-client';
+            deleteBtn.dataset.clientId = client.id;
+            deleteBtn.title = t('common.delete');
+            deleteBtn.innerHTML = '<i class="fas fa-trash"></i>';
+            
+            actionsDiv.appendChild(editBtn);
+            actionsDiv.appendChild(deleteBtn);
+            
+            item.appendChild(clientInfo);
+            item.appendChild(actionsDiv);
+            
+            clientsList.appendChild(item);
+        });
         
         // Добавляем обработчики
         clientsList.querySelectorAll('.client-item').forEach(item => {
@@ -258,88 +338,119 @@ export class ClientsModule {
                 return;
             }
             
-            container.innerHTML = `
-                <div class="client-form">
-                    <h4>Редактировать клиента</h4>
-                    <form id="clientForm">
-                        <input type="hidden" name="id" value="${client.id}">
-                        <div class="form-group">
-                            <label for="clientName">Имя <span class="required">*</span></label>
-                            <div class="input-group">
-                                <input type="text" id="clientName" name="name" value="${this.escapeHtml(client.name)}" required placeholder="Введите имя клиента">
-                            </div>
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            
+            // Создаем форму используя DOM API для правильного экранирования
+            const formContainer = document.createElement('div');
+            formContainer.className = 'client-form';
+            formContainer.innerHTML = `
+                <h4>${t('client.form.edit')}</h4>
+                <form id="clientForm">
+                    <input type="hidden" name="id" value="${client.id}">
+                    <div class="form-group">
+                        <label for="clientName">${t('client.name')} <span class="required">*</span></label>
+                        <div class="input-group">
+                            <input type="text" id="clientName" name="name" required data-i18n-placeholder="client.namePlaceholder">
                         </div>
-                        <div class="form-group">
-                            <label for="clientEmail">Email</label>
-                            <div class="input-group">
-                                <input type="email" id="clientEmail" name="email" value="${client.email || ''}" placeholder="email@example.com">
-                            </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="clientEmail">${t('client.email')}</label>
+                        <div class="input-group">
+                            <input type="email" id="clientEmail" name="email" placeholder="email@example.com">
                         </div>
-                        <div class="form-group">
-                            <label for="clientPhone">Телефон</label>
-                            <div class="input-group">
-                                <input type="tel" id="clientPhone" name="phone" value="${client.phone || ''}" placeholder="+7 (999) 999-99-99">
-                            </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="clientPhone">${t('client.phone')}</label>
+                        <div class="input-group">
+                            <input type="tel" id="clientPhone" name="phone" placeholder="+7 (999) 999-99-99">
                         </div>
-                        <div class="form-group">
-                            <label for="clientCompany">Компания</label>
-                            <div class="input-group">
-                                <input type="text" id="clientCompany" name="company" value="${client.company || ''}" placeholder="Название компании">
-                            </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="clientCompany">${t('client.company')}</label>
+                        <div class="input-group">
+                            <input type="text" id="clientCompany" name="company" data-i18n-placeholder="client.companyPlaceholder">
                         </div>
-                        <div class="form-actions">
-                            <button type="button" class="btn btn-secondary" onclick="this.app.clientsModule.hideClientForm()">Отмена</button>
-                            <button type="submit" class="btn btn-primary">Сохранить</button>
-                        </div>
-                    </form>
-                </div>
+                    </div>
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-secondary client-form-cancel-btn">${t('common.cancel')}</button>
+                        <button type="submit" class="btn btn-primary">${t('common.save')}</button>
+                    </div>
+                </form>
             `;
+            
+            // Устанавливаем значения через value, что автоматически экранирует
+            const nameInput = formContainer.querySelector('#clientName');
+            const emailInput = formContainer.querySelector('#clientEmail');
+            const phoneInput = formContainer.querySelector('#clientPhone');
+            const companyInput = formContainer.querySelector('#clientCompany');
+            
+            if (nameInput) nameInput.value = client.name || '';
+            if (emailInput) emailInput.value = client.email || '';
+            if (phoneInput) phoneInput.value = client.phone || '';
+            if (companyInput) companyInput.value = client.company || '';
+            
+            container.innerHTML = '';
+            container.appendChild(formContainer);
         } else {
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            
             container.innerHTML = `
                 <div class="client-form">
-                    <h4>Новый клиент</h4>
+                    <h4>${t('client.form.new')}</h4>
                     <form id="clientForm">
                         <div class="form-group">
-                            <label for="clientName">Имя <span class="required">*</span></label>
+                            <label for="clientName">${t('client.name')} <span class="required">*</span></label>
                             <div class="input-group">
-                                <input type="text" id="clientName" name="name" required placeholder="Введите имя клиента">
+                                <input type="text" id="clientName" name="name" required data-i18n-placeholder="client.namePlaceholder">
                             </div>
                         </div>
                         <div class="form-group">
-                            <label for="clientEmail">Email</label>
+                            <label for="clientEmail">${t('client.email')}</label>
                             <div class="input-group">
                                 <input type="email" id="clientEmail" name="email" placeholder="email@example.com">
                             </div>
                         </div>
                         <div class="form-group">
-                            <label for="clientPhone">Телефон</label>
+                            <label for="clientPhone">${t('client.phone')}</label>
                             <div class="input-group">
                                 <input type="tel" id="clientPhone" name="phone" placeholder="+7 (999) 999-99-99">
                             </div>
                         </div>
                         <div class="form-group">
-                            <label for="clientCompany">Компания</label>
+                            <label for="clientCompany">${t('client.company')}</label>
                             <div class="input-group">
-                                <input type="text" id="clientCompany" name="company" placeholder="Название компании">
+                                <input type="text" id="clientCompany" name="company" data-i18n-placeholder="client.companyPlaceholder">
                             </div>
                         </div>
                         <div class="form-actions">
-                            <button type="button" class="btn btn-secondary" onclick="this.app.clientsModule.hideClientForm()">Отмена</button>
-                            <button type="submit" class="btn btn-primary">Создать</button>
+                            <button type="button" class="btn btn-secondary client-form-cancel-btn">${t('common.cancel')}</button>
+                            <button type="submit" class="btn btn-primary">${t('client.create')}</button>
                         </div>
                     </form>
                 </div>
             `;
+            
+            // Применяем переводы
+            if (this.app.language) {
+                this.app.language.translatePage();
+            }
         }
         
         // Обработчик формы
         const form = document.getElementById('clientForm');
         if (form) {
-            form.onsubmit = async (e) => {
+            form.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 await this.handleClientSubmit(e.target);
-            };
+            });
         }
+        
+        // Обработчики кнопок отмены (их может быть несколько в форме)
+        container.querySelectorAll('.client-form-cancel-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.hideClientForm();
+            });
+        });
     }
     
     /**
@@ -348,10 +459,12 @@ export class ClientsModule {
     hideClientForm() {
         const container = document.getElementById('clientFormContainer');
         if (container) {
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            const emptyText = t('client.form.selectClient');
             container.innerHTML = `
                 <div class="empty-state">
                     <i class="fas fa-user-plus"></i>
-                    <p>Выберите клиента или добавьте нового</p>
+                    <p>${emptyText}</p>
                 </div>
             `;
         }
@@ -381,10 +494,19 @@ export class ClientsModule {
             this.renderClientsList();
             this.hideClientForm();
             
-            this.app.showNotification('Клиент успешно сохранен', 'success');
+            // Обновляем список в основном виде, если он открыт
+            if (this.app.renderClientsInView) {
+                await this.loadClients(); // Перезагружаем список клиентов
+                this.app.clients = this.clients;
+                this.app.renderClientsInView();
+            }
+            
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.app.showNotification(t('client.created'), 'success');
         } catch (error) {
             console.error('❌ Ошибка сохранения клиента:', error);
-            this.app.showNotification('Ошибка сохранения клиента: ' + error.message, 'error');
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.app.showNotification(t('client.error') + ': ' + error.message, 'error');
         }
     }
     
@@ -392,16 +514,26 @@ export class ClientsModule {
      * Удалить клиента (UI)
      */
     async deleteClientUI(clientId) {
-        if (!confirm('Удалить этого клиента?')) return;
+        const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+        if (!confirm(t('client.deleteConfirm'))) return;
         
         try {
             await this.deleteClient(clientId);
             this.renderClientsList();
             this.hideClientForm();
-            this.app.showNotification('Клиент успешно удален', 'success');
+            
+            // Обновляем список в основном виде, если он открыт
+            if (this.app.renderClientsInView) {
+                await this.loadClients(); // Перезагружаем список клиентов
+                this.app.clients = this.clients;
+                this.app.renderClientsInView();
+            }
+            
+            this.app.showNotification(t('client.deleted'), 'success');
         } catch (error) {
             console.error('❌ Ошибка удаления клиента:', error);
-            this.app.showNotification('Ошибка удаления клиента', 'error');
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.app.showNotification(t('client.error'), 'error');
         }
     }
     

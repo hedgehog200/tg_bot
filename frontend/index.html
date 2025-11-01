@@ -13,11 +13,39 @@
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
     
+    <!-- Chart.js для графиков -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    
+    <!-- FullCalendar для календаря -->
+    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
+    
     <link rel="stylesheet" href="styles/main.css">
 </head>
 <body>
-    <!-- Контейнер для уведомлений -->
+    <!-- Контейнер для уведомлений (всплывающие) -->
     <div id="notifications" class="notifications-container"></div>
+    
+    <!-- Панель уведомлений -->
+    <div id="notificationsPanel" class="notifications-panel">
+                        <div class="notifications-panel-header">
+            <h3 data-i18n="notification.title">Уведомления</h3>
+            <button class="notifications-panel-close" id="closeNotificationsPanel">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="notifications-panel-actions">
+            <button class="btn-link" id="markAllRead" data-i18n="notification.markAllRead">Отметить все как прочитанные</button>
+            <button class="btn-link" id="clearAllNotifications" data-i18n="notification.clearAll">Очистить все</button>
+        </div>
+        <div class="notifications-panel-body" id="notificationsList">
+            <div class="empty-notifications">
+                <i class="fas fa-bell-slash"></i>
+                <p data-i18n="notification.empty">Нет уведомлений</p>
+            </div>
+        </div>
+    </div>
+    <div id="notificationsPanelOverlay" class="notifications-panel-overlay"></div>
 
     <!-- Экран аутентификации -->
     <div id="authContainer" class="auth-container">
@@ -114,37 +142,37 @@
 
             <div class="sidebar-search">
                 <i class="fas fa-search"></i>
-                <input type="text" placeholder="Search..." id="globalSearch">
+                <input type="text" placeholder="" id="globalSearch" data-i18n-placeholder="header.search">
             </div>
 
             <nav class="sidebar-nav">
                 <button class="nav-item" id="navDashboard" data-view="dashboard">
                     <i class="fas fa-chart-pie"></i>
-                    <span>Dashboard</span>
+                    <span data-i18n="nav.dashboard">Dashboard</span>
                 </button>
                 <button class="nav-item" id="navClients" data-view="clients">
                     <i class="fas fa-users"></i>
-                    <span>Clients</span>
+                    <span data-i18n="nav.clients">Клиенты</span>
                 </button>
                 <button class="nav-item active" id="navKanban" data-view="kanban">
                     <i class="fas fa-tasks"></i>
-                    <span>Kanban</span>
+                    <span data-i18n="nav.kanban">Kanban</span>
                 </button>
                 <button class="nav-item" id="navCalendar" data-view="calendar">
                     <i class="fas fa-calendar"></i>
-                    <span>Calendar</span>
+                    <span data-i18n="nav.calendar">Календарь</span>
                 </button>
                 <button class="nav-item" id="navProjects" data-view="projects">
                     <i class="fas fa-folder"></i>
-                    <span>Projects</span>
+                    <span data-i18n="nav.projects">Проекты</span>
                 </button>
                 <button class="nav-item" id="navProfile" data-view="profile">
                     <i class="fas fa-user"></i>
-                    <span>Profile</span>
+                    <span data-i18n="nav.profile">Профиль</span>
                 </button>
                 <button class="nav-item" id="navSettings" data-view="settings">
                     <i class="fas fa-cog"></i>
-                    <span>Settings</span>
+                    <span data-i18n="nav.settings">Настройки</span>
                 </button>
             </nav>
 
@@ -161,15 +189,32 @@
             <header class="app-header">
                 <div class="header-search">
                     <i class="fas fa-search"></i>
-                    <input type="text" placeholder="Search..." id="headerSearch">
+                    <input type="text" placeholder="" id="headerSearch" data-i18n-placeholder="header.search">
                 </div>
                 <div class="header-actions">
                     <select id="clientFilter" class="filter-select">
-                        <option value="">All Clients</option>
+                        <option value="" data-i18n="header.allClients">Все клиенты</option>
                     </select>
+                    <div class="language-switcher" id="languageSwitcher">
+                        <button class="header-icon-btn" id="languageBtn" title="Change Language">
+                            <span class="current-language">🇷🇺</span>
+                        </button>
+                        <div class="language-dropdown" id="languageDropdown">
+                            <button class="language-option" data-lang="ru">
+                                <span class="language-flag">🇷🇺</span>
+                                <span class="language-name">Русский</span>
+                                <i class="fas fa-check language-check" data-lang-check="ru"></i>
+                            </button>
+                            <button class="language-option" data-lang="en">
+                                <span class="language-flag">🇬🇧</span>
+                                <span class="language-name">English</span>
+                                <i class="fas fa-check language-check" data-lang-check="en"></i>
+                            </button>
+                        </div>
+                    </div>
                     <button class="header-icon-btn" id="notificationsBtn">
                         <i class="fas fa-bell"></i>
-                        <span class="notification-badge">3</span>
+                        <span class="notification-badge" style="display: none;">0</span>
                     </button>
                     <div class="header-profile" id="profileDropdown">
                         <div class="profile-avatar">
@@ -179,14 +224,14 @@
                         <i class="fas fa-chevron-down"></i>
                         <div class="profile-dropdown-menu">
                             <a href="#" class="dropdown-item">
-                                <i class="fas fa-user"></i> Profile
+                                <i class="fas fa-user"></i> <span data-i18n="nav.profile">Профиль</span>
                             </a>
                             <a href="#" class="dropdown-item">
-                                <i class="fas fa-cog"></i> Settings
+                                <i class="fas fa-cog"></i> <span data-i18n="nav.settings">Настройки</span>
                             </a>
                             <hr class="dropdown-divider">
                             <a href="#" class="dropdown-item" id="logoutBtn">
-                                <i class="fas fa-sign-out-alt"></i> Logout
+                                <i class="fas fa-sign-out-alt"></i> <span data-i18n="auth.logout">Выйти</span>
                             </a>
                         </div>
                     </div>
@@ -198,33 +243,40 @@
                 <!-- Вид Kanban (основной) -->
                 <div id="kanbanView" class="view-content active">
                     <div class="board-container">
+                        <div class="kanban-header" style="margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
+                            <h2 style="margin: 0;" data-i18n="nav.kanban">Kanban</h2>
+                            <button class="btn btn-primary" id="addColumnBtn" style="padding: 8px 16px;">
+                                <i class="fas fa-plus"></i> <span data-i18n="column.add">Добавить колонку</span>
+                            </button>
+                        </div>
                         <div id="columnsContainer" class="columns-container">
                             <!-- Колонки будут добавлены динамически -->
                         </div>
                     </div>
                 </div>
 
-                <!-- Вид Dashboard -->
+                <!-- Вид Dashboard (теперь дашборд показывается в модальном окне) -->
                 <div id="dashboardView" class="view-content">
                     <div class="page-header">
-                        <h2>Dashboard</h2>
+                        <h2 data-i18n="dashboard.title">Dashboard</h2>
                         <button class="btn btn-primary" id="exportBtn">
                             <i class="fas fa-download"></i>
-                            Export Data
+                            <span data-i18n="dashboard.export">Export Data</span>
                         </button>
                     </div>
-                    <div id="dashboardContent" class="dashboard-content">
-                        <!-- Контент дашборда будет добавлен динамически -->
+                    <div class="dashboard-placeholder" style="padding: 40px; text-align: center; color: var(--text-secondary);">
+                        <i class="fas fa-chart-line" style="font-size: 48px; margin-bottom: 16px; opacity: 0.5;"></i>
+                        <p data-i18n="dashboard.clickToOpen">Нажмите на Dashboard в меню, чтобы открыть аналитику</p>
                     </div>
                 </div>
 
                 <!-- Вид Clients -->
                 <div id="clientsView" class="view-content">
                     <div class="page-header">
-                        <h2>Clients</h2>
+                        <h2 data-i18n="nav.clients">Клиенты</h2>
                         <button class="btn btn-primary" id="addClientBtnHeader">
                             <i class="fas fa-plus"></i>
-                            Add Client
+                            <span data-i18n="client.add">Добавить клиента</span>
                         </button>
                     </div>
                     <div id="clientsContent" class="clients-content">
@@ -232,19 +284,37 @@
                     </div>
                 </div>
 
-                <!-- Другие виды (Calendar, Projects, Profile, Settings) -->
+                <!-- Вид Calendar -->
                 <div id="calendarView" class="view-content">
                     <div class="page-header">
-                        <h2>Calendar</h2>
+                        <h2 data-i18n="nav.calendar">Календарь</h2>
+                        <div class="calendar-actions">
+                            <button class="btn btn-primary" id="addEventBtn">
+                                <i class="fas fa-plus"></i>
+                                <span data-i18n="calendar.addEvent">Добавить встречу</span>
+                            </button>
+                            <button class="btn btn-secondary" id="todayBtn" data-i18n="calendar.today">Сегодня</button>
+                        </div>
                     </div>
-                    <div class="page-content">Calendar content coming soon...</div>
+                    <div class="calendar-container">
+                        <div id="calendar"></div>
+                    </div>
                 </div>
 
+                <!-- Вид Projects -->
                 <div id="projectsView" class="view-content">
                     <div class="page-header">
-                        <h2>Projects</h2>
+                        <h2 data-i18n="nav.projects">Проекты</h2>
+                        <div class="projects-actions">
+                            <button class="btn btn-primary" id="addProjectBtn">
+                                <i class="fas fa-plus"></i>
+                                <span data-i18n="project.add">Добавить проект</span>
+                            </button>
+                        </div>
                     </div>
-                    <div class="page-content">Projects content coming soon...</div>
+                    <div id="projectsContent" class="projects-content">
+                        <!-- Контент проектов будет добавлен динамически -->
+                    </div>
                 </div>
 
                 <div id="profileView" class="view-content">
@@ -268,7 +338,7 @@
     <div id="clientsModal" class="modal">
         <div class="modal-content large">
             <div class="modal-header">
-                <h3>Управление клиентами</h3>
+                <h3 data-i18n="client.manage">Управление клиентами</h3>
                 <button class="close-btn" id="closeClientsModal">
                     <i class="fas fa-times"></i>
                 </button>
@@ -277,14 +347,14 @@
                 <div class="clients-sidebar">
                     <button id="addClientBtn" class="btn btn-primary">
                         <i class="fas fa-plus"></i>
-                        Добавить клиента
+                        <span data-i18n="client.add">Добавить клиента</span>
                     </button>
                     <div id="clientsList" class="clients-list"></div>
                 </div>
                 <div id="clientFormContainer" class="client-form-container">
                     <div class="empty-state">
                         <i class="fas fa-user-plus"></i>
-                        <p>Выберите клиента или добавьте нового</p>
+                        <p data-i18n="client.form.selectClient">Выберите клиента или добавьте нового</p>
                     </div>
                 </div>
             </div>
@@ -292,51 +362,176 @@
     </div>
 
     <!-- Модальное окно дашборда -->
-    <div id="dashboardModal" class="modal">
-        <div class="modal-content large">
-            <div class="modal-header">
-                <h3><i class="fas fa-chart-pie"></i> Дашборд</h3>
-                <button class="close-btn" id="closeDashboardModal">
-                    <i class="fas fa-times"></i>
-                </button>
+    <div id="dashboardModal" class="modal dashboard-modal">
+        <div class="modal-content dashboard-fullscreen">
+            <!-- Заголовок дашборда -->
+            <div class="dashboard-header">
+                <div class="dashboard-header-left">
+                    <h2 class="dashboard-title" data-i18n="dashboard.title">Analytics</h2>
+                </div>
+                <div class="dashboard-header-center">
+                    <div class="date-range-picker">
+                        <i class="fas fa-calendar-alt"></i>
+                        <span id="dashboardDateRange">01.08.2024 - 31.08.2024</span>
+                    </div>
+                </div>
+                <div class="dashboard-header-right">
+                    <div class="theme-toggle">
+                        <button class="theme-btn active" data-theme="light" id="themeLightBtn" title="Light Theme">
+                            <i class="fas fa-sun"></i>
+                        </button>
+                        <button class="theme-btn" data-theme="dark" id="themeDarkBtn" title="Dark Theme">
+                            <i class="fas fa-moon"></i>
+                        </button>
+                    </div>
+                    <div class="dashboard-user">
+                        <div class="user-avatar" id="dashboardUserAvatar">
+                            <i class="fas fa-user"></i>
+                        </div>
+                    </div>
+                    <button class="close-btn" id="closeDashboardModal">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
             </div>
-            <div class="dashboard-content">
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: rgba(79, 70, 229, 0.1); color: var(--primary-color);">
-                            <i class="fas fa-dollar-sign"></i>
+
+            <!-- Основной контент дашборда -->
+            <div class="dashboard-body" data-theme="light">
+                <!-- Карточки ключевых метрик -->
+                <div class="dashboard-metrics-grid">
+                    <div class="metric-card">
+                        <div class="metric-icon orders">
+                            <i class="fas fa-shopping-cart"></i>
                         </div>
-                        <div class="stat-info">
-                            <div class="stat-label">Общая сумма сделок</div>
-                            <div class="stat-value" id="totalAmount">0 ₽</div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: rgba(16, 185, 129, 0.1); color: var(--success-color);">
-                            <i class="fas fa-users"></i>
-                        </div>
-                        <div class="stat-info">
-                            <div class="stat-label">Количество клиентов</div>
-                            <div class="stat-value" id="totalClients">0</div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: rgba(245, 158, 11, 0.1); color: var(--warning-color);">
-                            <i class="fas fa-tasks"></i>
-                        </div>
-                        <div class="stat-info">
-                            <div class="stat-label">Активных сделок</div>
-                            <div class="stat-value" id="totalTasks">0</div>
+                        <div class="metric-content">
+                            <div class="metric-label" data-i18n="dashboard.metrics.orders">Orders</div>
+                            <div class="metric-value" id="metricOrders">0</div>
+                            <div class="metric-change positive">
+                                <i class="fas fa-arrow-up"></i>
+                                <span id="metricOrdersChange">0%</span>
+                                <span data-i18n="dashboard.metrics.sinceLastMonth">since last month</span>
+                            </div>
                         </div>
                     </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: rgba(59, 130, 246, 0.1); color: var(--info-color);">
-                            <i class="fas fa-chart-line"></i>
+
+                    <div class="metric-card">
+                        <div class="metric-icon approved">
+                            <i class="fas fa-check-square"></i>
                         </div>
-                        <div class="stat-info">
-                            <div class="stat-label">Конверсия</div>
-                            <div class="stat-value" id="conversionRate">0%</div>
+                        <div class="metric-content">
+                            <div class="metric-label" data-i18n="dashboard.metrics.approved">Approved</div>
+                            <div class="metric-value" id="metricApproved">0</div>
+                            <div class="metric-change positive">
+                                <i class="fas fa-arrow-up"></i>
+                                <span id="metricApprovedChange">0%</span>
+                                <span data-i18n="dashboard.metrics.sinceLastMonth">since last month</span>
+                            </div>
                         </div>
+                    </div>
+
+                    <div class="metric-card">
+                        <div class="metric-icon users">
+                            <div class="users-chart-mini" id="usersChartMini"></div>
+                        </div>
+                        <div class="metric-content">
+                            <div class="metric-label" data-i18n="dashboard.metrics.users">Users</div>
+                            <div class="metric-value" id="metricUsers">0</div>
+                            <div class="metric-breakdown">
+                                <span class="breakdown-item new" id="usersNew">0% New</span>
+                                <span class="breakdown-item returning" id="usersReturning">0% Returning</span>
+                                <span class="breakdown-item inactive" id="usersInactive">0% Inactive</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="metric-card">
+                        <div class="metric-icon subscriptions">
+                            <div class="subscriptions-chart-mini" id="subscriptionsChartMini"></div>
+                        </div>
+                        <div class="metric-content">
+                            <div class="metric-label" data-i18n="dashboard.metrics.subscriptions">Subscriptions</div>
+                            <div class="metric-value" id="metricSubscriptions">0</div>
+                            <div class="metric-breakdown">
+                                <span class="breakdown-item paid" id="subscriptionsPaid">0% Paid</span>
+                                <span class="breakdown-item trial" id="subscriptionsTrial">0% Trial</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- График динамики продаж -->
+                <div class="dashboard-chart-card">
+                    <div class="chart-header">
+                        <h3 class="chart-title" data-i18n="dashboard.charts.salesDynamics">Sales dynamics</h3>
+                        <div class="chart-year" id="salesChartYear">2024</div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="salesChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Финансовый обзор -->
+                <div class="dashboard-financial-grid">
+                    <div class="financial-card">
+                        <div class="financial-icon">
+                            <i class="fas fa-wallet"></i>
+                        </div>
+                        <div class="financial-content">
+                            <div class="financial-label" data-i18n="dashboard.financial.paidInvoices">Paid Invoices</div>
+                            <div class="financial-value" id="paidInvoices">$0.00</div>
+                            <div class="financial-change positive">
+                                <span id="paidInvoicesChange">+0%</span>
+                            </div>
+                            <div class="financial-period" data-i18n="dashboard.financial.currentYear">Current Financial Year</div>
+                        </div>
+                    </div>
+
+                    <div class="financial-card">
+                        <div class="financial-icon">
+                            <i class="fas fa-shopping-bag"></i>
+                        </div>
+                        <div class="financial-content">
+                            <div class="financial-label" data-i18n="dashboard.financial.fundsReceived">Funds received</div>
+                            <div class="financial-value" id="fundsReceived">$0.00</div>
+                            <div class="financial-change positive">
+                                <span id="fundsReceivedChange">+0%</span>
+                            </div>
+                            <div class="financial-period" data-i18n="dashboard.financial.currentYear">Current Financial Year</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- График активности пользователей -->
+                <div class="dashboard-chart-card">
+                    <div class="chart-header">
+                        <h3 class="chart-title" data-i18n="dashboard.charts.userActivity">Overall User Activity</h3>
+                        <div class="chart-year" id="activityChartYear">2024</div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="activityChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Таблица заказов клиентов -->
+                <div class="dashboard-table-card">
+                    <div class="table-header">
+                        <h3 class="table-title" data-i18n="dashboard.table.customerOrders">Customer order</h3>
+                    </div>
+                    <div class="table-container">
+                        <table class="dashboard-table" id="customerOrdersTable">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="dashboard.table.profile">Profile</th>
+                                    <th data-i18n="dashboard.table.address">Address</th>
+                                    <th data-i18n="dashboard.table.date">Date</th>
+                                    <th data-i18n="dashboard.table.status">Status</th>
+                                    <th data-i18n="dashboard.table.price">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody id="customerOrdersTableBody">
+                                <!-- Данные будут добавлены динамически -->
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
@@ -347,7 +542,7 @@
     <div id="taskModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
-                <h3 id="modalTitle">Создать задачу</h3>
+                <h3 id="modalTitle" data-i18n="task.create">Создать задачу</h3>
                 <button class="close-btn">
                     <i class="fas fa-times"></i>
                 </button>
@@ -357,44 +552,51 @@
                 
                 <div class="form-group">
                     <label for="taskTitle">
-                        Название задачи <span class="required">*</span>
+                        <span data-i18n="task.title">Название задачи</span> <span class="required">*</span>
                         <span class="char-counter" id="titleCharCounter">0/50</span>
                     </label>
-                    <input type="text" id="taskTitle" name="title" required maxlength="50" placeholder="Введите название задачи">
+                    <input type="text" id="taskTitle" name="title" required maxlength="50" data-i18n-placeholder="task.title">
                 </div>
                 
                 <div class="form-group">
-                    <label for="taskDescription">Описание</label>
-                    <textarea id="taskDescription" name="description" rows="4" placeholder="Введите описание задачи (необязательно)"></textarea>
+                    <label for="taskDescription" data-i18n="task.description">Описание</label>
+                    <textarea id="taskDescription" name="description" rows="4" data-i18n-placeholder="task.description"></textarea>
                 </div>
                 
                 <div class="form-group">
-                    <label for="taskColumn">Колонка *</label>
+                    <label for="taskColumn"><span data-i18n="task.column">Колонка</span> *</label>
                     <select id="taskColumn" name="column_id" required>
-                        <option value="">-- Выберите колонку --</option>
+                        <option value="" data-i18n="column.select">-- Выберите колонку --</option>
                     </select>
                 </div>
                 
                 <div class="form-group">
-                    <label for="taskClient">Клиент</label>
+                    <label for="taskClient"><span data-i18n="task.client">Клиент</span></label>
                     <select id="taskClient" name="client_id">
-                        <option value="">-- Выберите клиента --</option>
+                        <option value="" data-i18n="task.client">-- Выберите клиента --</option>
                     </select>
                 </div>
                 
                 <div class="form-group">
-                    <label for="taskAmount">Сумма сделки</label>
+                    <label for="taskAmount"><span data-i18n="task.amount">Сумма сделки</span></label>
                     <input type="number" id="taskAmount" name="amount" min="0" step="0.01" placeholder="0.00">
                 </div>
                 
-                <div class="modal-actions">
-                    <button type="button" id="cancelBtn" class="btn btn-secondary">
+                    <div class="form-group">
+                        <label for="taskProject"><span data-i18n="task.project">Проект</span></label>
+                        <select id="taskProject" name="project_id">
+                            <option value="" data-i18n="task.noProject">-- Без проекта --</option>
+                        </select>
+                    </div>
+                    
+                    <div class="modal-actions">
+                        <button type="button" id="cancelBtn" class="btn btn-secondary">
                         <i class="fas fa-times"></i>
-                        Отмена
+                        <span data-i18n="common.cancel">Отмена</span>
                     </button>
                     <button type="submit" class="btn btn-primary">
                         <i class="fas fa-save"></i>
-                        Сохранить
+                        <span data-i18n="common.save">Сохранить</span>
                     </button>
                 </div>
             </form>
@@ -461,7 +663,103 @@
                 }
                 container.appendChild(notification);
             });
-
     </script>
+
+    <!-- Модальное окно для создания/редактирования встреч -->
+    <div id="eventModal" class="modal">
+        <div class="modal-content event-modal-content">
+            <div class="modal-header">
+                <h3 id="eventModalTitle" data-i18n="event.create">Создать встречу</h3>
+                <button class="close-btn" id="closeEventModal">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form id="eventForm">
+                <input type="hidden" id="eventId" name="id">
+                
+                <div class="form-group">
+                    <label for="eventTitle">
+                        <i class="fas fa-heading"></i>
+                        <span data-i18n="event.title">Название встречи</span> <span class="required">*</span>
+                    </label>
+                    <input type="text" id="eventTitle" name="title" required maxlength="100" data-i18n-placeholder="event.title">
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="eventStartDate">
+                            <i class="fas fa-calendar-alt"></i>
+                            <span data-i18n="event.startDate">Дата и время начала</span> <span class="required">*</span>
+                        </label>
+                        <input type="datetime-local" id="eventStartDate" name="start_date" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="eventEndDate">
+                            <i class="fas fa-calendar-times"></i>
+                            <span data-i18n="event.endDate">Дата и время окончания</span>
+                        </label>
+                        <input type="datetime-local" id="eventEndDate" name="end_date">
+                    </div>
+                </div>
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="eventClient">
+                            <i class="fas fa-user"></i>
+                            <span data-i18n="event.client">Клиент</span>
+                        </label>
+                        <select id="eventClient" name="client_id">
+                            <option value="" data-i18n="event.noClient">-- Без клиента --</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="eventProject">
+                            <i class="fas fa-project-diagram"></i>
+                            <span data-i18n="event.project">Проект</span>
+                        </label>
+                        <select id="eventProject" name="project_id">
+                            <option value="" data-i18n="event.noProject">-- Без проекта --</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label for="eventDescription">
+                        <i class="fas fa-align-left"></i>
+                        <span data-i18n="event.description">Описание</span>
+                    </label>
+                    <textarea id="eventDescription" name="description" rows="4" data-i18n-placeholder="event.description"></textarea>
+                </div>
+                
+                <div class="form-group">
+                    <label for="eventColumn">
+                        <i class="fas fa-columns"></i>
+                        <span data-i18n="event.status">Статус</span> <span class="required">*</span>
+                    </label>
+                    <select id="eventColumn" name="column_id" required>
+                        <option value="" data-i18n="event.selectStatus">-- Выберите статус --</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="eventAmount">
+                        <i class="fas fa-dollar-sign"></i>
+                        <span data-i18n="event.amount">Сумма</span>
+                    </label>
+                    <input type="number" id="eventAmount" name="amount" min="0" step="0.01" placeholder="0.00">
+                </div>
+                
+                <div class="modal-actions">
+                    <button type="button" id="cancelEventBtn" class="btn btn-secondary" data-i18n="common.cancel">Отмена</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i>
+                        <span data-i18n="common.save">Сохранить</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 </body>
 </html>

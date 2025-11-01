@@ -198,11 +198,13 @@ export class DragDropModule {
             }
             
             // Уведомление
-            this.showNotification('Задача успешно перемещена', 'success');
+            const t = this.app && this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.showNotification(t('task.moved'), 'success');
             
         } catch (error) {
             console.error('❌ Ошибка перемещения задачи:', error);
-            this.showNotification('Ошибка перемещения задачи: ' + error.message, 'error');
+            const t = this.app && this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.showNotification(t('task.error') + ': ' + error.message, 'error');
         }
     }
     

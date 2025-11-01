@@ -96,7 +96,8 @@ export class AuthModule {
 
             if (!response.ok) {
                 const error = await response.json();
-                throw new Error(error.error || 'Ошибка регистрации');
+                const t = this.app && this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+                throw new Error(error.error || t('auth.registerError'));
             }
 
             const data = await response.json();
@@ -306,9 +307,11 @@ export class AuthModule {
             await this.login(username, password);
             await this.app.loadAppData();
             this.app.showApp();
-            this.app.showNotification('Добро пожаловать!', 'success');
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.app.showNotification(t('auth.loginSuccess'), 'success');
         } catch (error) {
-            errorDiv.textContent = error.message || 'Ошибка входа';
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            errorDiv.textContent = error.message || t('auth.loginError');
             console.error('❌ Ошибка входа:', error);
         }
     }
@@ -327,9 +330,11 @@ export class AuthModule {
             await this.register(username, password);
             await this.app.loadAppData();
             this.app.showApp();
-            this.app.showNotification('Регистрация успешна!', 'success');
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            this.app.showNotification(t('auth.registerSuccess'), 'success');
         } catch (error) {
-            errorDiv.textContent = error.message || 'Ошибка регистрации';
+            const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
+            errorDiv.textContent = error.message || t('auth.registerError');
             console.error('❌ Ошибка регистрации:', error);
         }
     }
