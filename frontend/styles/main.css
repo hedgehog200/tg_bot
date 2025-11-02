@@ -1,0 +1,33 @@
+/* Главный файл стилей - импорт всех модулей */
+
+/* Base */
+@import './base/variables.css';
+@import './base/reset.css';
+@import './base/animations.css';
+@import './base/scrollbar.css';
+@import './base/responsive.css';
+
+/* Components */
+@import './components/buttons.css';
+@import './components/forms.css';
+@import './components/modals.css';
+@import './components/task-card.css';
+@import './components/notifications.css';
+@import './components/notifications-panel.css';
+@import './components/language-switcher.css';
+@import './components/loading.css';
+@import './components/auth.css';
+@import './components/clients.css';
+@import './components/dashboard.css';
+@import './components/calendar.css';
+@import './components/projects.css';
+@import './components/event-modal.css';
+@import './components/confirm-modal.css';
+@import './components/select2-custom.css';
+@import './components/custom-select.css';
+@import './components/visual-enhancements.css';
+
+/* Layout */
+@import './layout/app.css';
+@import './layout/kanban.css';
+
