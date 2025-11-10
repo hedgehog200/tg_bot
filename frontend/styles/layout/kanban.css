@@ -1,0 +1,327 @@
+/* Kanban доска */
+.board-container {
+    width: 100%;
+    margin: 0;
+    height: calc(100vh - var(--header-height) - 48px);
+    overflow-y: auto;
+    overflow-x: auto;
+    padding: 0;
+}
+
+.columns-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    width: 100%;
+    padding: 0 20px;
+    margin: 0 auto;
+}
+
+.column {
+    background: var(--bg-card);
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow-sm);
+    max-height: calc(50vh - 100px);
+    width: 100%;
+    min-width: 300px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    margin: 0;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Визуальная обратная связь при перетаскивании */
+.column.drag-over {
+    background: linear-gradient(135deg, rgba(79, 70, 229, 0.05) 0%, rgba(99, 102, 241, 0.02) 100%) !important;
+    border: 2px dashed var(--primary-color) !important;
+    box-shadow: 0 0 20px rgba(79, 70, 229, 0.3) !important;
+    transform: scale(1.02);
+}
+
+.column.drag-hover {
+    background: rgba(79, 70, 229, 0.03);
+}
+
+.tasks-container.drag-hover {
+    border: 2px dashed var(--primary-color);
+    background: rgba(79, 70, 229, 0.02);
+}
+
+.task-card.dragging {
+    opacity: 0.5;
+    cursor: grabbing;
+    transform: rotate(2deg) scale(0.95);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    transition: none !important;
+}
+
+.task-card {
+    transition: transform 0.2s ease, opacity 0.2s ease;
+    animation: slideIn 0.3s ease-out;
+}
+
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.column-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 64px;
+    flex-shrink: 0;
+}
+
+.column-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 16px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.column-name-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.task-count {
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    padding: 4px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.add-task-btn {
+    background: var(--primary-color);
+    color: white;
+    border: none;
+    border-radius: 50% !important;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    max-width: 36px;
+    max-height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 0;
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.2);
+    position: relative;
+    overflow: hidden;
+}
+
+.add-task-btn i {
+    font-size: 16px;
+    transition: transform 0.3s ease;
+}
+
+.add-task-btn:hover {
+    background: var(--primary-dark);
+    transform: scale(1.1);
+    box-shadow: 0 4px 16px rgba(79, 70, 229, 0.4);
+}
+
+.add-task-btn:hover i {
+    transform: rotate(90deg);
+}
+
+.add-task-btn:active {
+    transform: scale(0.95);
+    border-radius: 50% !important;
+}
+
+/* Ripple эффект */
+.add-task-btn::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.3);
+    transform: translate(-50%, -50%);
+    transition: width 0.6s, height 0.6s;
+}
+
+.add-task-btn:active::before {
+    width: 100px;
+    height: 100px;
+}
+
+/* Убеждаемся что кнопка всегда круглая */
+.add-task-btn * {
+    border-radius: inherit;
+}
+
+/* Кнопки редактирования и удаления колонок */
+.edit-column-btn,
+.delete-column-btn {
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    opacity: 0.6;
+    padding: 0;
+    margin: 0;
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.edit-column-btn {
+    color: var(--primary-color);
+}
+
+.edit-column-btn:hover {
+    background: linear-gradient(135deg, rgba(79, 70, 229, 0.1) 0%, rgba(99, 102, 241, 0.15) 100%);
+    color: var(--primary-dark);
+    opacity: 1;
+    transform: scale(1.1) rotate(5deg);
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+}
+
+.edit-column-btn:active {
+    transform: scale(0.95);
+}
+
+.edit-column-btn i {
+    font-size: 14px;
+    transition: transform 0.3s ease;
+}
+
+.edit-column-btn:hover i {
+    transform: scale(1.2);
+}
+
+.delete-column-btn {
+    color: #ef4444;
+}
+
+.delete-column-btn:hover {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(220, 38, 38, 0.15) 100%);
+    color: #dc2626;
+    opacity: 1;
+    transform: scale(1.1);
+    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.25);
+}
+
+.delete-column-btn:active {
+    transform: scale(0.95);
+}
+
+.delete-column-btn i {
+    font-size: 14px;
+    transition: transform 0.3s ease;
+}
+
+.delete-column-btn:hover i {
+    transform: scale(1.2) rotate(15deg);
+}
+
+/* Эффект ripple при клике */
+.edit-column-btn::before,
+.delete-column-btn::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.5);
+    transform: translate(-50%, -50%);
+    transition: width 0.6s, height 0.6s;
+}
+
+.edit-column-btn:active::before,
+.delete-column-btn:active::before {
+    width: 100px;
+    height: 100px;
+}
+
+/* Показывать кнопки только при наведении на заголовок колонки */
+.column-header .column-title {
+    position: relative;
+}
+
+.column-header:hover .edit-column-btn,
+.column-header:hover .delete-column-btn {
+    opacity: 1;
+}
+
+.column-header:not(:hover) .edit-column-btn,
+.column-header:not(:hover) .delete-column-btn {
+    opacity: 0.4;
+}
+
+.tasks-container {
+    padding: 24px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    transition: var(--transition);
+    flex: 1;
+    max-height: calc(100vh - 200px);
+}
+
+.tasks-container.drag-active {
+    background: rgba(79, 70, 229, 0.05);
+    border: 2px dashed var(--primary-color);
+}
+
+.empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-muted);
+}
+
+.empty-state i {
+    font-size: 48px;
+    margin-bottom: 16px;
+    opacity: 0.5;
+}
+
+.empty-state h3 {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.empty-state p {
+    font-size: 14px;
+}
+
