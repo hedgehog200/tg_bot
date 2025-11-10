@@ -1,8 +1,3 @@
-/**
- * Модуль Drag & Drop функциональности
- * Управляет перетаскиванием задач между колонками
- */
-
 export class DragDropModule {
     constructor(app) {
         this.app = app;
@@ -10,13 +5,11 @@ export class DragDropModule {
         this.dropTarget = null;
     }
 
-    /**
-     * Инициализация Drag & Drop
-     */
+    // Инициализация
+
     init() {
         console.log('🎯 Инициализация Drag & Drop');
         
-        // Добавляем обработчики ко всему документу
         document.addEventListener('dragstart', this.handleDragStart.bind(this));
         document.addEventListener('dragend', this.handleDragEnd.bind(this));
         document.addEventListener('dragover', this.handleDragOver.bind(this));
@@ -24,9 +17,8 @@ export class DragDropModule {
         document.addEventListener('dragleave', this.handleDragLeave.bind(this));
     }
 
-    /**
-     * Начало перетаскивания
-     */
+    // Обработчики событий
+
     handleDragStart(e) {
         const taskCard = e.target.closest('.task-card');
         if (!taskCard) return;
@@ -41,14 +33,11 @@ export class DragDropModule {
         taskCard.classList.add('dragging');
         
         e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', ''); // Для IE
+        e.dataTransfer.setData('text/plain', '');
         
         console.log('🎯 Начато перетаскивание:', this.draggedTask);
     }
 
-    /**
-     * Конец перетаскивания
-     */
     handleDragEnd(e) {
         if (!this.draggedTask) return;
         
@@ -56,7 +45,6 @@ export class DragDropModule {
         taskCard.style.opacity = '1';
         taskCard.classList.remove('dragging');
         
-        // Убираем визуальные эффекты
         document.querySelectorAll('.column').forEach(col => {
             col.classList.remove('drag-over', 'drag-hover');
         });
@@ -65,9 +53,6 @@ export class DragDropModule {
         this.dropTarget = null;
     }
 
-    /**
-     * Перетаскивание над элементом
-     */
     handleDragOver(e) {
         if (!this.draggedTask) return;
         
@@ -89,9 +74,6 @@ export class DragDropModule {
         }
     }
 
-    /**
-     * Уход с элемента
-     */
     handleDragLeave(e) {
         if (!this.draggedTask) return;
         
@@ -106,9 +88,6 @@ export class DragDropModule {
         }
     }
 
-    /**
-     * Отпускание задачи
-     */
     async handleDrop(e) {
         const draggedTask = this.draggedTask;
         if (!draggedTask) return;
@@ -121,12 +100,10 @@ export class DragDropModule {
         
         const newColumnId = parseInt(targetColumn.dataset.columnId);
         
-        // Убираем визуальные эффекты
         document.querySelectorAll('.column, .tasks-container').forEach(el => {
             el.classList.remove('drag-over', 'drag-hover');
         });
         
-        // Если переместили в ту же колонку - ничего не делаем
         if (newColumnId === draggedTask.columnId) {
             console.log('📍 Задача осталась в той же колонке');
             return;
@@ -141,11 +118,9 @@ export class DragDropModule {
         });
         
         try {
-            // Перемещаем задачу на последнюю позицию в новой колонке
             const tasksInColumn = this.app.tasks.filter(t => t.column_id === newColumnId);
             const newPosition = tasksInColumn.length;
             
-            // Отправляем запрос на сервер
             const token = localStorage.getItem('token');
             if (!token) {
                 throw new Error('Токен авторизации не найден');
@@ -170,7 +145,6 @@ export class DragDropModule {
             
             console.log('✅ Задача перемещена на сервере');
             
-            // Обновляем локальное состояние
             const task = this.app.tasks.find(t => t.id === taskId);
             if (task) {
                 task.column_id = newColumnId;
@@ -178,26 +152,18 @@ export class DragDropModule {
                 console.log('✅ Локальное состояние обновлено');
             }
             
-            // Оптимизированное обновление интерфейса - просто перемещаем DOM элемент
             const taskElement = draggedTask.element;
             if (taskElement && taskElement.parentNode) {
                 const taskHTML = taskElement.outerHTML;
                 const targetContainer = targetColumn.querySelector('.tasks-container');
                 
-                // Удаляем элемент из старой колонки
                 taskElement.remove();
-                
-                // Добавляем в новую колонку
                 targetContainer.insertAdjacentHTML('beforeend', taskHTML);
-                
-                // Обновляем счетчики
                 this.updateColumnCounters();
             } else {
-                // Если элемент потерян, просто пересоздаем колонки
                 this.app.renderColumns();
             }
             
-            // Уведомление
             const t = this.app && this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             this.showNotification(t('task.moved'), 'success');
             
@@ -208,9 +174,8 @@ export class DragDropModule {
         }
     }
     
-    /**
-     * Обновить счетчики задач в колонках
-     */
+    // Утилиты
+
     updateColumnCounters() {
         document.querySelectorAll('.column').forEach(column => {
             const columnId = parseInt(column.dataset.columnId);
@@ -222,9 +187,6 @@ export class DragDropModule {
         });
     }
     
-    /**
-     * Показать уведомление
-     */
     showNotification(message, type = 'info') {
         const container = document.getElementById('notifications');
         if (!container) return;

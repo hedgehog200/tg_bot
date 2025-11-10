@@ -1,9 +1,5 @@
-/**
- * Модуль управления клиентами
- * Управляет CRUD операциями над клиентами
- */
-
 import { CONFIG } from '../core/config.js';
+import { unescapeHtml } from '../utils/html-unescape.js';
 
 export class ClientsModule {
     constructor(app, api) {
@@ -12,9 +8,8 @@ export class ClientsModule {
         this.clients = [];
     }
 
-    /**
-     * Загрузить клиентов
-     */
+    //  CRUD операции 
+
     async loadClients() {
         try {
             this.clients = await this.api.loadClients();
@@ -25,12 +20,8 @@ export class ClientsModule {
         }
     }
 
-    /**
-     * Создать клиента
-     */
     async createClient(clientData) {
         try {
-            // Валидация
             const errors = this.validateClient(clientData);
             if (errors.length > 0) {
                 throw new Error(errors.join(', '));
@@ -47,12 +38,8 @@ export class ClientsModule {
         }
     }
 
-    /**
-     * Обновить клиента
-     */
     async updateClient(clientId, clientData) {
         try {
-            // Валидация
             const errors = this.validateClient(clientData);
             if (errors.length > 0) {
                 throw new Error(errors.join(', '));
@@ -72,9 +59,6 @@ export class ClientsModule {
         }
     }
 
-    /**
-     * Удалить клиента
-     */
     async deleteClient(clientId) {
         try {
             await this.api.deleteClient(clientId);
@@ -88,62 +72,37 @@ export class ClientsModule {
         }
     }
 
-    /**
-     * Получить клиента по ID
-     */
     getClientById(clientId) {
         return this.clients.find(c => c.id === clientId);
     }
 
-    /**
-     * Получить всех клиентов
-     */
     getAllClients() {
         return this.clients;
     }
 
-    /**
-     * Валидация данных клиента
-     */
+    //  Валидация 
+
     validateClient(clientData) {
         const errors = [];
 
         if (!clientData.name || clientData.name.trim().length === 0) {
             errors.push('Имя клиента обязательно');
         }
-        
-        if (clientData.name && clientData.name.length > CONFIG.maxClientNameLength) {
-            errors.push(`Имя не может превышать ${CONFIG.maxClientNameLength} символов`);
-        }
-
-        if (clientData.email && clientData.email.length > CONFIG.maxEmailLength) {
-            errors.push(`Email не может превышать ${CONFIG.maxEmailLength} символов`);
-        }
-
-        if (clientData.phone && clientData.phone.length > CONFIG.maxPhoneLength) {
-            errors.push(`Телефон не может превышать ${CONFIG.maxPhoneLength} символов`);
-        }
-
-        if (clientData.company && clientData.company.length > CONFIG.maxClientNameLength) {
-            errors.push(`Название компании не может превышать ${CONFIG.maxClientNameLength} символов`);
-        }
 
         return errors;
     }
 
-    /**
-     * Обновить список клиентов в селекте
-     */
+    //  UI методы 
+
     updateClientSelect(selectElement) {
         if (!selectElement || !this.clients) return;
 
         const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
         selectElement.innerHTML = `<option value="">${t('client.form.selectClientPlaceholder')}</option>` +
             this.clients.map(client => 
-                `<option value="${client.id}">${client.name}${client.company ? ` (${client.company})` : ''}</option>`
+                `<option value="${client.id}">${unescapeHtml(client.name || '')}${client.company ? ` (${unescapeHtml(client.company || '')})` : ''}</option>`
             ).join('');
         
-        // Инициализируем Select2 если доступен
         if (typeof $ !== 'undefined' && $.fn.select2) {
             $(selectElement).select2({
                 theme: 'bootstrap-5',
@@ -155,9 +114,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Показать модальное окно клиентов
-     */
     showClientsModal() {
         console.log('👥 Показываем модальное окно клиентов');
         
@@ -169,19 +125,12 @@ export class ClientsModule {
         
         modal.classList.add('show');
         this.renderClientsList();
-        
-        // Добавляем обработчики для кнопок внутри модального окна
         this.setupClientsModalHandlers();
     }
     
-    /**
-     * Настройка обработчиков модального окна клиентов
-     */
     setupClientsModalHandlers() {
-        // Кнопка "Добавить клиента" внутри модального окна
         const addClientBtn = document.getElementById('addClientBtn');
         if (addClientBtn) {
-            // Удаляем старые обработчики, если есть
             const newAddBtn = addClientBtn.cloneNode(true);
             addClientBtn.parentNode.replaceChild(newAddBtn, addClientBtn);
             
@@ -191,10 +140,8 @@ export class ClientsModule {
             });
         }
         
-        // Кнопка закрытия модального окна
         const closeBtn = document.getElementById('closeClientsModal');
         if (closeBtn) {
-            // Удаляем старые обработчики
             const newCloseBtn = closeBtn.cloneNode(true);
             closeBtn.parentNode.replaceChild(newCloseBtn, closeBtn);
             
@@ -203,7 +150,6 @@ export class ClientsModule {
             });
         }
         
-        // Закрытие при клике на overlay
         const modal = document.getElementById('clientsModal');
         if (modal) {
             modal.addEventListener('click', (e) => {
@@ -214,9 +160,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Скрыть модальное окно клиентов
-     */
     hideClientsModal() {
         const modal = document.getElementById('clientsModal');
         if (modal) {
@@ -224,9 +167,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Рендеринг списка клиентов
-     */
     renderClientsList() {
         const clientsList = document.getElementById('clientsList');
         if (!clientsList) {
@@ -245,7 +185,6 @@ export class ClientsModule {
             return;
         }
         
-        // Очищаем список и создаем элементы правильно
         clientsList.innerHTML = '';
         
         clients.forEach(client => {
@@ -295,7 +234,6 @@ export class ClientsModule {
             clientsList.appendChild(item);
         });
         
-        // Добавляем обработчики
         clientsList.querySelectorAll('.client-item').forEach(item => {
             item.addEventListener('click', () => {
                 const clientId = parseInt(item.dataset.clientId);
@@ -323,9 +261,6 @@ export class ClientsModule {
         });
     }
     
-    /**
-     * Показать форму клиента
-     */
     showClientForm(clientId = null) {
         const container = document.getElementById('clientFormContainer');
         if (!container) return;
@@ -339,8 +274,6 @@ export class ClientsModule {
             }
             
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
-            
-            // Создаем форму используя DOM API для правильного экранирования
             const formContainer = document.createElement('div');
             formContainer.className = 'client-form';
             formContainer.innerHTML = `
@@ -378,7 +311,6 @@ export class ClientsModule {
                 </form>
             `;
             
-            // Устанавливаем значения через value, что автоматически экранирует
             const nameInput = formContainer.querySelector('#clientName');
             const emailInput = formContainer.querySelector('#clientEmail');
             const phoneInput = formContainer.querySelector('#clientPhone');
@@ -430,13 +362,11 @@ export class ClientsModule {
                 </div>
             `;
             
-            // Применяем переводы
             if (this.app.language) {
                 this.app.language.translatePage();
             }
         }
         
-        // Обработчик формы
         const form = document.getElementById('clientForm');
         if (form) {
             form.addEventListener('submit', async (e) => {
@@ -445,7 +375,6 @@ export class ClientsModule {
             });
         }
         
-        // Обработчики кнопок отмены (их может быть несколько в форме)
         container.querySelectorAll('.client-form-cancel-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.hideClientForm();
@@ -453,9 +382,6 @@ export class ClientsModule {
         });
     }
     
-    /**
-     * Скрыть форму клиента
-     */
     hideClientForm() {
         const container = document.getElementById('clientFormContainer');
         if (container) {
@@ -470,9 +396,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Обработка отправки формы клиента
-     */
     async handleClientSubmit(form) {
         try {
             const formData = new FormData(form);
@@ -493,10 +416,9 @@ export class ClientsModule {
             
             this.renderClientsList();
             this.hideClientForm();
-            
-            // Обновляем список в основном виде, если он открыт
+
             if (this.app.renderClientsInView) {
-                await this.loadClients(); // Перезагружаем список клиентов
+                await this.loadClients();
                 this.app.clients = this.clients;
                 this.app.renderClientsInView();
             }
@@ -510,9 +432,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Удалить клиента (UI)
-     */
     async deleteClientUI(clientId) {
         const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
         if (!confirm(t('client.deleteConfirm'))) return;
@@ -522,9 +441,8 @@ export class ClientsModule {
             this.renderClientsList();
             this.hideClientForm();
             
-            // Обновляем список в основном виде, если он открыт
             if (this.app.renderClientsInView) {
-                await this.loadClients(); // Перезагружаем список клиентов
+                await this.loadClients();
                 this.app.clients = this.clients;
                 this.app.renderClientsInView();
             }
@@ -537,9 +455,6 @@ export class ClientsModule {
         }
     }
     
-    /**
-     * Escape HTML
-     */
     escapeHtml(text) {
         if (!text) return '';
         const div = document.createElement('div');

@@ -1,21 +1,11 @@
-/**
- * Утилита для создания красивых кастомных выпадающих списков
- */
+// Инициализация
 
-/**
- * Инициализация кастомного select
- * @param {HTMLSelectElement} selectElement - Оригинальный select элемент
- * @param {Object} options - Опции конфигурации
- * @param {boolean} options.searchable - Включить поиск
- * @param {Function} options.onChange - Callback при изменении значения
- */
 export function initCustomSelect(selectElement, options = {}) {
     if (!selectElement || selectElement.tagName !== 'SELECT') {
         console.warn('❌ initCustomSelect: передан не select элемент');
         return null;
     }
 
-    // Проверяем, не инициализирован ли уже
     if (selectElement.dataset.customSelectInitialized === 'true') {
         return selectElement.customSelectInstance;
     }
@@ -26,15 +16,12 @@ export function initCustomSelect(selectElement, options = {}) {
         placeholder = null
     } = options;
 
-    // Создаем обертку
     const wrapper = document.createElement('div');
     wrapper.className = 'custom-select-wrapper';
     
-    // Перемещаем select в обертку
     selectElement.parentNode.insertBefore(wrapper, selectElement);
     wrapper.appendChild(selectElement);
 
-    // Создаем визуальный select
     const customSelect = document.createElement('div');
     customSelect.className = 'custom-select';
     customSelect.tabIndex = selectElement.disabled ? -1 : 0;
@@ -42,7 +29,6 @@ export function initCustomSelect(selectElement, options = {}) {
     customSelect.setAttribute('aria-expanded', 'false');
     customSelect.setAttribute('aria-haspopup', 'listbox');
 
-    // Значение или placeholder
     const valueSpan = document.createElement('span');
     valueSpan.className = 'custom-select-value';
     const updateValue = () => {
@@ -57,7 +43,6 @@ export function initCustomSelect(selectElement, options = {}) {
     };
     updateValue();
 
-    // Стрелка
     const arrow = document.createElement('i');
     arrow.className = 'custom-select-arrow fas fa-chevron-down';
 
@@ -65,12 +50,10 @@ export function initCustomSelect(selectElement, options = {}) {
     customSelect.appendChild(arrow);
     wrapper.appendChild(customSelect);
 
-    // Выпадающий список
     const dropdown = document.createElement('div');
     dropdown.className = 'custom-select-dropdown';
     dropdown.setAttribute('role', 'listbox');
 
-    // Поиск (если включен)
     let searchInput = null;
     if (searchable) {
         const searchWrapper = document.createElement('div');
@@ -84,25 +67,23 @@ export function initCustomSelect(selectElement, options = {}) {
         dropdown.appendChild(searchWrapper);
     }
 
-    // Контейнер для опций
     const optionsContainer = document.createElement('div');
     optionsContainer.className = 'custom-select-options';
     dropdown.appendChild(optionsContainer);
     wrapper.appendChild(dropdown);
 
-    // Функция обновления опций
     const updateOptions = (filterText = '') => {
         optionsContainer.innerHTML = '';
         const fragment = document.createDocumentFragment();
         
         Array.from(selectElement.options).forEach((option, index) => {
-            if (option.value === '' && !option.textContent.trim()) return; // Пропускаем пустые опции
+            if (option.value === '' && !option.textContent.trim()) return;
             
             const optionText = option.textContent.toLowerCase();
             const filter = filterText.toLowerCase();
             
             if (filterText && !optionText.includes(filter)) {
-                return; // Фильтруем по тексту поиска
+                return;
             }
 
             const customOption = document.createElement('button');
@@ -124,12 +105,10 @@ export function initCustomSelect(selectElement, options = {}) {
                 customOption.disabled = true;
             }
 
-            // Текст опции
             const textSpan = document.createElement('span');
             textSpan.textContent = option.textContent;
             customOption.appendChild(textSpan);
 
-            // Иконка для выбранной опции
             if (option.selected) {
                 const checkIcon = document.createElement('i');
                 checkIcon.className = 'fas fa-check';
@@ -157,24 +136,18 @@ export function initCustomSelect(selectElement, options = {}) {
         optionsContainer.appendChild(fragment);
     };
 
-    // Функция выбора опции
     const selectOption = (value, customOptionElement = null) => {
         selectElement.value = value;
         selectElement.dispatchEvent(new Event('change', { bubbles: true }));
         
-        // Обновляем визуальное отображение
         updateValue();
         updateOptions(searchInput ? searchInput.value : '');
-        
-        // Закрываем выпадающий список
         closeDropdown();
         
-        // Callback
         if (onChange && typeof onChange === 'function') {
             onChange(value, selectElement);
         }
 
-        // Обновляем состояние required валидации
         if (selectElement.required) {
             if (value && value !== '') {
                 customSelect.classList.remove('error');
@@ -184,20 +157,14 @@ export function initCustomSelect(selectElement, options = {}) {
         }
     };
 
-    // Открытие/закрытие выпадающего списка
     const openDropdown = () => {
         if (selectElement.disabled) return;
         
         customSelect.classList.add('active');
         customSelect.setAttribute('aria-expanded', 'true');
-        
-        // Обновляем опции
         updateOptions(searchInput ? searchInput.value : '');
-        
-        // Показываем выпадающий список
         dropdown.classList.add('show');
         
-        // Фокус на поиск если он есть
         if (searchInput) {
             setTimeout(() => {
                 searchInput.focus();
@@ -215,7 +182,6 @@ export function initCustomSelect(selectElement, options = {}) {
         }
     };
 
-    // Обработчики событий
     customSelect.addEventListener('click', (e) => {
         e.stopPropagation();
         if (customSelect.classList.contains('active')) {
@@ -225,18 +191,14 @@ export function initCustomSelect(selectElement, options = {}) {
         }
     });
 
-    // Закрытие при клике вне элемента
     const handleDocumentClick = (e) => {
         if (!wrapper.contains(e.target) && !dropdown.contains(e.target)) {
             closeDropdown();
         }
     };
     document.addEventListener('click', handleDocumentClick);
-    
-    // Очистка при уничтожении
     selectElement._customSelectDocumentClick = handleDocumentClick;
 
-    // Клавиатурная навигация
     let hoveredIndex = -1;
     customSelect.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -281,7 +243,6 @@ export function initCustomSelect(selectElement, options = {}) {
         }
     });
 
-    // Поиск
     if (searchInput) {
         searchInput.addEventListener('input', (e) => {
             updateOptions(e.target.value);
@@ -315,7 +276,6 @@ export function initCustomSelect(selectElement, options = {}) {
         });
     }
 
-    // Синхронизация при изменении оригинального select программно
     const observer = new MutationObserver(() => {
         updateValue();
         updateOptions(searchInput ? searchInput.value : '');
@@ -327,16 +287,13 @@ export function initCustomSelect(selectElement, options = {}) {
         subtree: true
     });
 
-    // Обработчик изменения через код
     selectElement.addEventListener('change', () => {
         updateValue();
         updateOptions(searchInput ? searchInput.value : '');
     });
 
-    // Отмечаем как инициализированный
     selectElement.dataset.customSelectInitialized = 'true';
     
-    // Сохраняем экземпляр для доступа
     selectElement.customSelectInstance = {
         wrapper,
         customSelect,
@@ -351,7 +308,6 @@ export function initCustomSelect(selectElement, options = {}) {
             if (selectElement._customSelectDocumentClick) {
                 document.removeEventListener('click', selectElement._customSelectDocumentClick);
             }
-            // Полностью скрываем перед удалением
             closeDropdown();
             setTimeout(() => {
                 if (wrapper && wrapper.parentNode) {
@@ -361,7 +317,6 @@ export function initCustomSelect(selectElement, options = {}) {
         }
     };
 
-    // Валидация для required полей
     if (selectElement.required) {
         const validate = () => {
             if (!selectElement.value || selectElement.value === '') {
@@ -380,11 +335,8 @@ export function initCustomSelect(selectElement, options = {}) {
     return selectElement.customSelectInstance;
 }
 
-/**
- * Инициализация всех select в контейнере
- * @param {HTMLElement|string} container - Контейнер или селектор
- * @param {Object} options - Опции конфигурации
- */
+// Массовая инициализация
+
 export function initAllCustomSelects(container, options = {}) {
     const containerElement = typeof container === 'string' 
         ? document.querySelector(container) 

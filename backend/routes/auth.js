@@ -16,24 +16,24 @@ if (!JWT_SECRET) {
     process.exit(1);
 }
 
-// Rate limiting для защиты от брутфорса
 const authLimiter = rateLimit({
-    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000, // 15 минут
-    max: parseInt(process.env.RATE_LIMIT_MAX_ATTEMPTS) || 5, // максимум 5 попыток
+    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
+    max: parseInt(process.env.RATE_LIMIT_MAX_ATTEMPTS) || 5,
     message: { error: 'Слишком много попыток. Попробуйте позже через 15 минут.' },
     standardHeaders: true,
     legacyHeaders: false,
 });
 
-// Middleware для CORS (централизованный)
+// Middleware
+
 router.use(corsMiddleware);
 
-// Эндпоинт для проверки доступности API
+// Маршруты
+
 router.get('/test', (req, res) => {
     res.json({ message: 'API server is running', timestamp: new Date().toISOString() });
 });
 
-// Регистрация (с rate limiting)
 router.post('/register', authLimiter, validateRegistrationData, async (req, res) => {
     const { username, password } = req.body;
 
@@ -43,10 +43,8 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
         return res.status(400).json({ error: 'Логин и пароль обязательны' });
     }
 
-    // Валидация уже выполнена в middleware
 
     try {
-        // Проверяем, существует ли пользователь
         db.get("SELECT id FROM users WHERE username = ?", [username], async (err, row) => {
             if (err) {
                 return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
@@ -57,11 +55,9 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
                 return res.status(400).json({ error: 'Пользователь с таким логином уже существует' });
             }
 
-            // Хешируем пароль
             const saltRounds = 10;
             const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-            // Создаем пользователя
             db.run(
                 "INSERT INTO users (username, password) VALUES (?, ?)",
                 [username, hashedPassword],
@@ -73,7 +69,6 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
                     const userId = this.lastID;
                     logger.success('Пользователь создан', { userId, username });
 
-                    // Создаем JWT токен
                     const token = jwt.sign(
                         { userId, username },
                         JWT_SECRET,
@@ -94,7 +89,6 @@ router.post('/register', authLimiter, validateRegistrationData, async (req, res)
     }
 });
 
-// Вход (с rate limiting)
 router.post('/login', authLimiter, (req, res) => {
     const { username, password } = req.body;
 
@@ -104,7 +98,6 @@ router.post('/login', authLimiter, (req, res) => {
         return res.status(400).json({ error: 'Логин и пароль обязательны' });
     }
 
-    // Находим пользователя
     db.get("SELECT * FROM users WHERE username = ?", [username], async (err, user) => {
         if (err) {
             return handleDatabaseError(err, res, process.env.NODE_ENV === 'production');
@@ -116,7 +109,6 @@ router.post('/login', authLimiter, (req, res) => {
         }
 
         try {
-            // Проверяем пароль
             const isValidPassword = await bcrypt.compare(password, user.password);
 
             if (!isValidPassword) {
@@ -126,7 +118,6 @@ router.post('/login', authLimiter, (req, res) => {
 
             logger.success('Успешный вход', { userId: user.id, username });
 
-            // Создаем JWT токен
             const token = jwt.sign(
                 { userId: user.id, username: user.username },
                 JWT_SECRET,
@@ -145,7 +136,6 @@ router.post('/login', authLimiter, (req, res) => {
     });
 });
 
-// Проверка токена
 router.get('/verify', require('../middleware/auth'), (req, res) => {
     res.json({
         message: 'Токен действителен',

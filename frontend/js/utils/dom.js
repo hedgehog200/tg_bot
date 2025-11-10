@@ -1,17 +1,11 @@
-/**
- * DOM утилиты
- */
+// Получение элементов
 
-/**
- * Получить элемент по ID
- */
 export function getElement(id) {
     return document.getElementById(id);
 }
 
-/**
- * Создать элемент
- */
+// Создание элементов
+
 export function createElement(tag, className = '', innerHTML = '') {
     const element = document.createElement(tag);
     if (className) element.className = className;
@@ -19,9 +13,8 @@ export function createElement(tag, className = '', innerHTML = '') {
     return element;
 }
 
-/**
- * Добавить обработчик события
- */
+// Обработчики событий
+
 export function addEventListener(selector, event, handler) {
     const element = document.querySelector(selector);
     if (element) {
@@ -29,9 +22,8 @@ export function addEventListener(selector, event, handler) {
     }
 }
 
-/**
- * Показать элемент
- */
+// Управление видимостью
+
 export function showElement(element) {
     if (typeof element === 'string') {
         element = getElement(element);
@@ -42,9 +34,6 @@ export function showElement(element) {
     }
 }
 
-/**
- * Скрыть элемент
- */
 export function hideElement(element) {
     if (typeof element === 'string') {
         element = getElement(element);
@@ -55,16 +44,14 @@ export function hideElement(element) {
     }
 }
 
-/**
- * Переключить класс
- */
+// Управление классами
+
 export function toggleClass(element, className) {
     element.classList.toggle(className);
 }
 
-/**
- * Установить значение
- */
+// Управление значениями
+
 export function setValue(id, value) {
     const element = getElement(id);
     if (element) {
@@ -72,17 +59,13 @@ export function setValue(id, value) {
     }
 }
 
-/**
- * Получить значение
- */
 export function getValue(id) {
     const element = getElement(id);
     return element ? element.value : null;
 }
 
-/**
- * Очистить форму
- */
+// Управление формами
+
 export function clearForm(formId) {
     const form = getElement(formId);
     if (form) {

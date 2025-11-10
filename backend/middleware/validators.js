@@ -1,14 +1,8 @@
-/**
- * Express-validator валидации для всех endpoints
- * Заменяет кастомную валидацию на стандартизированную
- */
-
 const { body, param, query, validationResult } = require('express-validator');
 const validator = require('validator');
 
-/**
- * Middleware для обработки ошибок валидации
- */
+// Middleware
+
 const handleValidationErrors = (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -20,9 +14,8 @@ const handleValidationErrors = (req, res, next) => {
     next();
 };
 
-/**
- * Валидация для регистрации
- */
+// Валидации
+
 const validateRegistration = [
     body('username')
         .trim()
@@ -39,9 +32,6 @@ const validateRegistration = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для входа
- */
 const validateLogin = [
     body('username')
         .trim()
@@ -53,9 +43,6 @@ const validateLogin = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для создания/обновления задачи
- */
 const validateTask = [
     body('title')
         .trim()
@@ -137,9 +124,6 @@ const validateTask = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для создания/обновления клиента
- */
 const validateClient = [
     body('name')
         .trim()
@@ -172,9 +156,6 @@ const validateClient = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для создания/обновления колонки
- */
 const validateColumn = [
     body('name')
         .trim()
@@ -186,9 +167,6 @@ const validateColumn = [
     handleValidationErrors
 ];
 
-/**
- * Валидация ID параметра
- */
 const validateId = [
     param('id')
         .isInt({ min: 1 })
@@ -197,9 +175,6 @@ const validateId = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для создания/обновления проекта
- */
 const validateProject = [
     body('name')
         .trim()
@@ -262,9 +237,6 @@ const validateProject = [
     handleValidationErrors
 ];
 
-/**
- * Валидация для перемещения задачи
- */
 const validateMoveTask = [
     body('column_id')
         .isInt({ min: 1 })
@@ -275,9 +247,6 @@ const validateMoveTask = [
     handleValidationErrors
 ];
 
-/**
- * Валидация query параметров для поиска
- */
 const validateSearchQuery = [
     query('limit')
         .optional()
@@ -300,6 +269,15 @@ const validateSearchQuery = [
     handleValidationErrors
 ];
 
+const validateExport = [
+    body('type')
+        .notEmpty()
+        .withMessage('Тип экспорта обязателен')
+        .isIn(['clients', 'tasks'])
+        .withMessage('Тип экспорта должен быть "clients" или "tasks"'),
+    handleValidationErrors
+];
+
 module.exports = {
     validateRegistration,
     validateLogin,
@@ -310,6 +288,7 @@ module.exports = {
     validateId,
     validateMoveTask,
     validateSearchQuery,
+    validateExport,
     handleValidationErrors
 };
 

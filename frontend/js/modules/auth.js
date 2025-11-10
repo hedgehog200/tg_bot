@@ -1,10 +1,6 @@
-/**
- * Модуль аутентификации
- * Управляет входом, регистрацией, выходом
- */
-
 import { CONFIG } from '../core/config.js';
 import { escapeHtml } from '../utils/formatter.js';
+import { logger } from '../utils/logger.js';
 
 export class AuthModule {
     constructor(app) {
@@ -13,12 +9,12 @@ export class AuthModule {
         this.currentUser = null;
     }
 
-    /**
-     * Проверка токена
-     */
+    //  Аутентификация 
+
+
     async verifyToken(token) {
         try {
-            console.log('🔐 Проверка токена...');
+            logger.debug('Проверка токена');
             
             const response = await fetch(`${this.apiUrl}/auth/verify`, {
                 method: 'GET',
@@ -31,24 +27,22 @@ export class AuthModule {
             if (response.ok) {
                 const data = await response.json();
                 this.currentUser = data.user;
-                console.log('✅ Токен действителен');
+                logger.success('Токен действителен');
                 return true;
             } else {
-                console.log('❌ Токен недействителен, статус:', response.status);
+                logger.warn('Токен недействителен', { status: response.status });
                 return false;
             }
         } catch (error) {
-            console.error('❌ Ошибка проверки токена:', error);
+            logger.error('Ошибка проверки токена', error);
             return false;
         }
     }
 
-    /**
-     * Вход в систему
-     */
+    
     async login(username, password) {
         try {
-            console.log('🔑 Попытка входа');
+            logger.debug('Попытка входа', { username });
 
             const response = await fetch(`${this.apiUrl}/auth/login`, {
                 method: 'POST',
@@ -65,27 +59,24 @@ export class AuthModule {
             localStorage.setItem('token', data.token);
             this.currentUser = data.user;
             
-            console.log('✅ Успешный вход');
+            logger.success('Успешный вход', { username });
             return data;
         } catch (error) {
-            console.error('❌ Ошибка входа:', error);
+            logger.error('Ошибка входа', error, { username });
             throw error;
         }
     }
 
-    /**
-     * Регистрация
-     */
+
     async register(username, password) {
         try {
-            console.log('📝 Попытка регистрации');
+            logger.debug('Попытка регистрации', { username });
 
-            // Валидация
-            if (username.length < CONFIG.minUsernameLength) {
-                throw new Error(`Логин должен содержать минимум ${CONFIG.minUsernameLength} символа`);
+            if (!username || username.trim().length === 0) {
+                throw new Error('Логин обязателен');
             }
-            if (password.length < CONFIG.minPasswordLength) {
-                throw new Error(`Пароль должен содержать минимум ${CONFIG.minPasswordLength} символов`);
+            if (!password || password.trim().length === 0) {
+                throw new Error('Пароль обязателен');
             }
 
             const response = await fetch(`${this.apiUrl}/auth/register`, {
@@ -104,49 +95,55 @@ export class AuthModule {
             localStorage.setItem('token', data.token);
             this.currentUser = data.user;
             
-            console.log('✅ Успешная регистрация');
+            logger.success('Успешная регистрация', { username });
             return data;
         } catch (error) {
-            console.error('❌ Ошибка регистрации:', error);
+            logger.error('Ошибка регистрации', error, { username });
             throw error;
         }
     }
 
-    /**
-     * Выход из системы
-     */
+
     logout() {
-        console.log('👋 Выход из системы');
+        logger.info('Выход из системы');
         localStorage.removeItem('token');
         this.currentUser = null;
         this.showAuthForms();
         this.app.showNotification('Вы вышли из системы', 'info');
     }
 
-    /**
-     * Получить токен
-     */
+
     getToken() {
         return localStorage.getItem('token');
     }
 
-    /**
-     * Проверить авторизован ли пользователь
-     */
+    getUsername() {
+        if (this.currentUser && this.currentUser.username) {
+            return this.currentUser.username;
+        }
+        const token = this.getToken();
+        if (token) {
+            try {
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                return payload.username || payload.userId || 'User';
+            } catch (e) {
+                return 'User';
+            }
+        }
+        return 'User';
+    }
+
     isAuthenticated() {
         return !!this.getToken() && !!this.currentUser;
     }
 
-    /**
-     * Получить текущего пользователя
-     */
+
     getCurrentUser() {
         return this.currentUser;
     }
 
-    /**
-     * Получить заголовки для API запросов
-     */
+    //  Утилиты 
+
     getAuthHeaders() {
         const token = this.getToken();
         return {
@@ -155,11 +152,10 @@ export class AuthModule {
         };
     }
 
-    /**
-     * Показать формы аутентификации
-     */
+    //  UI методы 
+
     showAuthForms() {
-        console.log('🔐 Показываем формы аутентификации');
+        logger.debug('Показываем формы аутентификации');
         
         document.body.innerHTML = `
             <div class="auth-container">
@@ -169,7 +165,6 @@ export class AuthModule {
                         <p>Управляйте своими клиентами эффективно</p>
                     </div>
 
-                    <!-- Форма входа -->
                     <div class="auth-form active" id="loginForm">
                         <h2>Вход в систему</h2>
                         <div id="loginError" class="error-message"></div>
@@ -202,7 +197,6 @@ export class AuthModule {
                         </div>
                     </div>
 
-                    <!-- Форма регистрации -->
                     <div class="auth-form" id="registerForm">
                         <h2>Регистрация</h2>
                         <div id="registerError" class="error-message"></div>
@@ -213,7 +207,7 @@ export class AuthModule {
                                     <i class="fas fa-user"></i>
                                     <input type="text" id="registerUsername" name="username" required>
                                 </div>
-                                <small>Минимум ${CONFIG.minUsernameLength} символа</small>
+                                <small>Минимум 3 символа</small>
                             </div>
                             <div class="form-group">
                                 <label for="registerPassword">Пароль</label>
@@ -224,7 +218,7 @@ export class AuthModule {
                                         <i class="fas fa-eye"></i>
                                     </button>
                                 </div>
-                                <small>Минимум ${CONFIG.minPasswordLength} символов</small>
+                                <small>Минимум 6 символов</small>
                             </div>
                             <button type="submit" class="btn btn-primary btn-full">
                                 <i class="fas fa-user-plus"></i>
@@ -240,15 +234,10 @@ export class AuthModule {
             </div>
         `;
 
-        // Настройка обработчиков
         this.setupAuthEventListeners();
     }
 
-    /**
-     * Настройка обработчиков событий для форм аутентификации
-     */
     setupAuthEventListeners() {
-        // Переключение между формами
         document.getElementById('showRegister')?.addEventListener('click', (e) => {
             e.preventDefault();
             document.getElementById('loginForm')?.classList.remove('active');
@@ -261,7 +250,6 @@ export class AuthModule {
             document.getElementById('loginForm')?.classList.add('active');
         });
 
-        // Показать/скрыть пароль
         document.querySelectorAll('.toggle-password').forEach(btn => {
             btn.addEventListener('click', () => {
                 const targetId = btn.dataset.target;
@@ -280,22 +268,18 @@ export class AuthModule {
             });
         });
 
-        // Обработка входа
+        
         document.getElementById('loginFormElement')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             await this.handleLogin(e.target);
         });
 
-        // Обработка регистрации
         document.getElementById('registerFormElement')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             await this.handleRegister(e.target);
         });
     }
 
-    /**
-     * Обработка входа
-     */
     async handleLogin(form) {
         const username = form.querySelector('#loginUsername').value;
         const password = form.querySelector('#loginPassword').value;
@@ -312,13 +296,10 @@ export class AuthModule {
         } catch (error) {
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             errorDiv.textContent = error.message || t('auth.loginError');
-            console.error('❌ Ошибка входа:', error);
+            logger.error('Ошибка входа', error);
         }
     }
 
-    /**
-     * Обработка регистрации
-     */
     async handleRegister(form) {
         const username = form.querySelector('#registerUsername').value;
         const password = form.querySelector('#registerPassword').value;
@@ -335,7 +316,7 @@ export class AuthModule {
         } catch (error) {
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             errorDiv.textContent = error.message || t('auth.registerError');
-            console.error('❌ Ошибка регистрации:', error);
+            logger.error('Ошибка регистрации', error);
         }
     }
 }

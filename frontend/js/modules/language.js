@@ -1,7 +1,3 @@
-/**
- * Модуль для управления языком интерфейса
- */
-
 import { i18n } from '../utils/i18n.js';
 
 export class LanguageModule {
@@ -11,22 +7,15 @@ export class LanguageModule {
         this.init();
     }
     
-    /**
-     * Инициализация модуля
-     */
+    //  Инициализация 
+    
     init() {
-        // Обновляем язык документа
         this.i18n.updatePageLanguage();
         
-        // Применяем переводы к существующим элементам
         this.translatePage();
     }
     
-    /**
-     * Перевести страницу
-     */
     translatePage() {
-        // Обновляем элементы с data-i18n атрибутом
         document.querySelectorAll('[data-i18n]').forEach(element => {
             const key = element.getAttribute('data-i18n');
             const translation = this.i18n.translate(key);
@@ -40,35 +29,29 @@ export class LanguageModule {
             }
         });
         
-        // Обновляем placeholder'ы
         document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
             const key = element.getAttribute('data-i18n-placeholder');
             element.placeholder = this.i18n.translate(key);
         });
         
-        // Обновляем элементы с data-i18n-title атрибутом
         document.querySelectorAll('[data-i18n-title]').forEach(element => {
             const key = element.getAttribute('data-i18n-title');
             element.title = this.i18n.translate(key);
         });
         
-        // Обновляем элементы с data-i18n-html атрибутом
         document.querySelectorAll('[data-i18n-html]').forEach(element => {
             const key = element.getAttribute('data-i18n-html');
             element.innerHTML = this.i18n.translate(key);
         });
     }
     
-    /**
-     * Переключить язык
-     */
+    //  Управление языком 
+    
     switchLanguage(lang) {
         if (this.i18n.setLanguage(lang)) {
             this.translatePage();
-            // Обновляем переключатель языка
             this.updateLanguageSwitcher();
             
-            // Уведомляем приложение об изменении языка
             if (this.app && typeof this.app.onLanguageChange === 'function') {
                 this.app.onLanguageChange(lang);
             }
@@ -78,9 +61,6 @@ export class LanguageModule {
         return false;
     }
     
-    /**
-     * Обновить переключатель языка
-     */
     updateLanguageSwitcher() {
         const currentLangText = document.querySelector('.current-language');
         const langChecks = document.querySelectorAll('.language-check');
@@ -96,7 +76,6 @@ export class LanguageModule {
             }
         }
         
-        // Обновляем галочки выбранного языка
         if (langChecks) {
             const currentLang = this.i18n.getLanguage();
             langChecks.forEach(check => {
@@ -109,16 +88,12 @@ export class LanguageModule {
         }
     }
     
-    /**
-     * Получить перевод
-     */
     t(key, params) {
         return this.i18n.translate(key, params);
     }
     
-    /**
-     * Получить текущий язык
-     */
+    //  Утилиты 
+    
     getCurrentLanguage() {
         return this.i18n.getLanguage();
     }

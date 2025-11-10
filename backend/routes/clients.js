@@ -11,10 +11,12 @@ const { logAudit } = require('../utils/auditLogger');
 
 const router = express.Router();
 
-// Middleware для CORS (централизованный)
+// Middleware
+
 router.use(corsMiddleware);
 
-// Получить всех клиентов пользователя с поиском и фильтрацией
+// Маршруты
+
 router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
     try {
         logger.info('Получение клиентов для пользователя', { userId: req.user.userId || req.user.id });
@@ -27,7 +29,6 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
             return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
 
-        // Получаем параметры запроса
         const filters = {
             search: req.query.search || '',
             limit: req.query.limit ? parseInt(req.query.limit) : null,
@@ -36,15 +37,12 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
             sortOrder: req.query.sortOrder || 'DESC'
         };
 
-        // Строим запрос с фильтрами
         const { query, params } = buildClientSearchQuery(filters);
         const allParams = [userId, ...params];
 
-        // Получаем общее количество (для пагинации)
         const countQuery = getClientsCountQuery(filters);
         const countParams = [userId, ...countQuery.params];
 
-        // Выполняем запросы параллельно
         const [clients, countResult] = await Promise.all([
             dbAsync.all(query, allParams),
             dbAsync.get(countQuery.query, countParams)
@@ -73,7 +71,6 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
     }
 });
 
-// Получить клиента по ID
 router.get('/:id', authenticateToken, validateId, async (req, res) => {
     try {
         const clientId = req.params.id;
@@ -97,7 +94,6 @@ router.get('/:id', authenticateToken, validateId, async (req, res) => {
     }
 });
 
-// Создать нового клиента
 router.post('/', authenticateToken, strictLimiter, validateClient, async (req, res) => {
     try {
         const { name, email, phone, company } = req.body;
@@ -105,13 +101,11 @@ router.post('/', authenticateToken, strictLimiter, validateClient, async (req, r
 
         logger.info('Создание нового клиента', { name, phone, company });
 
-        // Проверяем, что userId существует
         if (!userId) {
             logger.error('userId отсутствует в токене', null, { user: req.user });
             return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
         
-        // Проверяем, что пользователь существует в базе
         const user = await dbAsync.get("SELECT id FROM users WHERE id = ?", [userId]);
         
         if (!user) {
@@ -119,7 +113,6 @@ router.post('/', authenticateToken, strictLimiter, validateClient, async (req, r
             return res.status(400).json({ error: 'Пользователь не найден. Выполните повторный вход.' });
         }
         
-        // Создаем клиента
         const result = await dbAsync.run(
             "INSERT INTO clients (name, email, phone, company, user_id) VALUES (?, ?, ?, ?, ?)",
             [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', userId]
@@ -127,7 +120,6 @@ router.post('/', authenticateToken, strictLimiter, validateClient, async (req, r
 
         logger.success('Клиент создан', { clientId: result.lastID });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'client',
@@ -142,7 +134,6 @@ router.post('/', authenticateToken, strictLimiter, validateClient, async (req, r
             request: req
         });
 
-        // Получаем созданного клиента
         const client = await dbAsync.get(
             "SELECT * FROM clients WHERE id = ?",
             [result.lastID]
@@ -155,7 +146,6 @@ router.post('/', authenticateToken, strictLimiter, validateClient, async (req, r
     }
 });
 
-// Обновить клиента
 router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient, async (req, res) => {
     try {
         const clientId = req.params.id;
@@ -164,7 +154,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient,
 
         logger.info('Обновление клиента', { clientId });
 
-        // Сначала получаем текущего клиента для аудита
         const oldClient = await dbAsync.get(
             "SELECT * FROM clients WHERE id = ? AND user_id = ?",
             [clientId, userId]
@@ -188,7 +177,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient,
             company: company?.trim() || ''
         };
 
-        // Обновляем клиента
         const result = await dbAsync.run(
             "UPDATE clients SET name = ?, email = ?, phone = ?, company = ? WHERE id = ? AND user_id = ?",
             [name.trim(), email?.trim() || '', phone?.trim() || '', company?.trim() || '', clientId, userId]
@@ -200,7 +188,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient,
 
         logger.success('Клиент обновлен', { clientId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'client',
@@ -211,7 +198,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient,
             request: req
         });
 
-        // Получаем обновленного клиента
         const client = await dbAsync.get(
             "SELECT * FROM clients WHERE id = ?",
             [clientId]
@@ -224,7 +210,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateClient,
     }
 });
 
-// Удалить клиента
 router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
     try {
         const clientId = req.params.id;
@@ -232,7 +217,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.info('Удаление клиента', { clientId });
 
-        // Сначала получаем клиента для аудита
         const client = await dbAsync.get(
             "SELECT * FROM clients WHERE id = ? AND user_id = ?",
             [clientId, userId]
@@ -243,7 +227,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
             return res.status(404).json({ error: 'Клиент не найден' });
         }
 
-        // Сохраняем старые значения для аудита
         const oldValues = {
             name: client.name,
             email: client.email || '',
@@ -251,7 +234,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
             company: client.company || ''
         };
 
-        // Удаляем клиента
         const result = await dbAsync.run(
             "DELETE FROM clients WHERE id = ? AND user_id = ?",
             [clientId, userId]
@@ -264,7 +246,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.success('Клиент удален', { clientId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'client',

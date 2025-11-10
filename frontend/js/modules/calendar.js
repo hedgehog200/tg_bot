@@ -1,9 +1,5 @@
-/**
- * Модуль календаря
- * Управляет событиями/встречами в календаре
- */
-
 import { CONFIG } from '../core/config.js';
+import { unescapeHtml } from '../utils/html-unescape.js';
 
 export class CalendarModule {
     constructor(app, api) {
@@ -13,9 +9,8 @@ export class CalendarModule {
         this.events = [];
     }
 
-    /**
-     * Инициализация календаря
-     */
+    //  Инициализация 
+
     async init() {
         if (typeof FullCalendar === 'undefined') {
             console.error('FullCalendar не загружен');
@@ -28,10 +23,8 @@ export class CalendarModule {
             return;
         }
 
-        // Устанавливаем обработчики перед созданием календаря
         this.setupEventListeners();
 
-        // Создаем календарь
         this.calendar = new FullCalendar.Calendar(calendarEl, {
             initialView: 'dayGridMonth',
             locale: this.app.language?.getCurrentLanguage ? this.app.language.getCurrentLanguage() : (this.app.language?.i18n?.getLanguage ? this.app.language.i18n.getLanguage() : 'ru'),
@@ -67,7 +60,6 @@ export class CalendarModule {
                 }
             },
             eventClick: (info) => {
-                // FullCalendar передает объект info с полем event
                 if (info && info.event) {
                     this.handleEventClick(info);
                 } else {
@@ -94,12 +86,8 @@ export class CalendarModule {
         this.calendar.render();
     }
 
-    /**
-     * Загрузить события для календаря
-     */
     async loadEvents(start, end) {
         try {
-            // Получаем задачи (tickets) которые можно показать как события
             const tasks = this.app.tasks || [];
             const clients = this.app.clients || [];
 
@@ -107,17 +95,15 @@ export class CalendarModule {
                 const client = clients.find(c => c.id === task.client_id);
                 let eventDate = null;
 
-                // Если есть event_date, используем его, иначе created_at
                 if (task.event_date) {
                     eventDate = new Date(task.event_date);
                 } else if (task.created_at) {
                     eventDate = new Date(task.created_at);
                 } else {
-                    // Если нет даты, не показываем в календаре
                     return null;
                 }
 
-                // Определяем цвет события на основе колонки
+                
                 const column = this.app.columns.find(c => c.id === task.column_id);
                 const color = this.getEventColor(column);
 
@@ -125,8 +111,8 @@ export class CalendarModule {
                     id: `task-${task.id}`,
                     title: task.title,
                     start: eventDate,
-                    end: eventDate, // Можно добавить длительность позже
-                    allDay: true, // По умолчанию весь день
+                    end: eventDate,
+                    allDay: true,
                     backgroundColor: color,
                     borderColor: color,
                     textColor: '#ffffff',
@@ -150,31 +136,27 @@ export class CalendarModule {
         }
     }
 
-    /**
-     * Получить цвет события на основе колонки
-     */
+    //  Обработка событий 
+
     getEventColor(column) {
         if (!column) return '#667eea';
 
         const columnName = column.name.toLowerCase();
-        
-        // Цвета в зависимости от статуса колонки
+
         if (columnName.includes('новая') || columnName.includes('new')) {
-            return '#3b82f6'; // Синий
+            return '#3b82f6';
         } else if (columnName.includes('в работе') || columnName.includes('in progress')) {
-            return '#f59e0b'; // Оранжевый
+            return '#f59e0b';
         } else if (columnName.includes('заверш') || columnName.includes('complete') || columnName.includes('закрыт') || columnName.includes('closed')) {
-            return '#10b981'; // Зеленый
+            return '#10b981';
         } else if (columnName.includes('отмен') || columnName.includes('cancel')) {
-            return '#ef4444'; // Красный
+            return '#ef4444';
         } else {
-            return '#667eea'; // Фиолетовый по умолчанию
+            return '#667eea';
         }
     }
 
-    /**
-     * Получить CSS классы для события
-     */
+
     getEventClassNames(event) {
         const classes = ['calendar-event'];
         const columnId = event.extendedProps?.columnId;
@@ -192,9 +174,6 @@ export class CalendarModule {
         return classes;
     }
 
-    /**
-     * Получить контент события
-     */
     getEventContent(info) {
         const clientName = info.event.extendedProps?.clientName;
         const amount = info.event.extendedProps?.amount;
@@ -211,11 +190,7 @@ export class CalendarModule {
         };
     }
 
-    /**
-     * Обработка клика по событию
-     */
     handleEventClick(info) {
-        // FullCalendar передает объект info с полем event
         if (!info) {
             console.error('❌ info не определен');
             return;
@@ -237,7 +212,6 @@ export class CalendarModule {
         });
         
         if (taskId) {
-            // Находим задачу и показываем модальное окно встречи
             const task = this.app.tasks.find(t => t.id === taskId);
             if (task) {
                 this.showEventModal(task);
@@ -249,45 +223,33 @@ export class CalendarModule {
         }
     }
 
-    /**
-     * Обработка клика по дате
-     */
     handleDateClick(info) {
-        // Показываем модальное окно для создания новой встречи
         this.showEventModal(null, info.dateStr);
     }
 
-    /**
-     * Обработка перемещения события
-     */
     async handleEventDrop(info) {
         const taskId = info.event.extendedProps?.taskId;
         const newDate = info.event.start;
 
         if (taskId && newDate) {
             try {
-                // Обновляем дату события в задаче
                 await this.api.updateTask(taskId, {
                     event_date: newDate.toISOString()
                 });
 
-                // Перезагружаем данные
                 await this.app.loadAppData();
                 
                 const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
                 this.app.showNotification(t('calendar.eventUpdated'), 'success');
             } catch (error) {
                 console.error('Ошибка обновления события:', error);
-                info.revert(); // Откатываем изменение
+                info.revert();
                 const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
                 this.app.showNotification(t('calendar.updateError'), 'error');
             }
         }
     }
 
-    /**
-     * Обработка изменения размера события
-     */
     async handleEventResize(info) {
         const taskId = info.event.extendedProps?.taskId;
         const newStart = info.event.start;
@@ -313,34 +275,22 @@ export class CalendarModule {
         }
     }
 
-    /**
-     * Обновить календарь
-     */
     async refresh() {
         if (this.calendar) {
             await this.loadEvents();
             this.calendar.refetchEvents();
         }
-        // Переустанавливаем обработчики на случай, если DOM изменился
         this.setupEventListeners();
     }
 
-    /**
-     * Настройка обработчиков событий
-     */
     setupEventListeners() {
         console.log('🔧 Настройка обработчиков событий календаря');
         
-        // Используем делегирование событий через document для надежности
-        // Это гарантирует, что обработчики будут работать даже если DOM еще не готов
-        
-        // Удаляем старые обработчики если есть
         if (this._eventListenersSet) {
             console.log('⚠️ Обработчики уже установлены, пропускаем');
             return;
         }
         
-        // Обработчик для кнопки "Добавить встречу"
         document.addEventListener('click', (e) => {
             const addEventBtn = e.target.closest('#addEventBtn');
             if (addEventBtn) {
@@ -356,7 +306,6 @@ export class CalendarModule {
             }
         });
         
-        // Обработчик для кнопки "Сегодня"
         document.addEventListener('click', (e) => {
             const todayBtn = e.target.closest('#todayBtn');
             if (todayBtn && this.calendar) {
@@ -371,13 +320,10 @@ export class CalendarModule {
         console.log('✅ Обработчики событий календаря установлены');
     }
 
-    /**
-     * Показать модальное окно для создания/редактирования встречи
-     */
+    //  UI методы 
+
     showEventModal(task = null, dateStr = null) {
         console.log('📝 Показываем модальное окно встречи:', { task: task?.id, dateStr });
-        
-        // Проверяем наличие модального окна
         const modal = document.getElementById('eventModal');
         const form = document.getElementById('eventForm');
         const modalTitle = document.getElementById('eventModalTitle');
@@ -390,7 +336,6 @@ export class CalendarModule {
         
         if (!modal) {
             console.error('❌ Модальное окно eventModal не найдено. Проверьте, что оно есть в HTML.');
-            // Показываем альтернативное уведомление
             if (this.app && typeof this.app.showNotification === 'function') {
                 this.app.showNotification('Модальное окно встречи не найдено. Перезагрузите страницу.', 'error');
             }
@@ -407,18 +352,14 @@ export class CalendarModule {
         
         const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
         
-        // Заполняем заголовок
         if (modalTitle) {
             modalTitle.textContent = task ? t('event.edit') : t('event.create');
         }
         
-        // Очищаем форму
         form.reset();
         
-        // Заполняем селекты
         this.updateEventSelects();
         
-        // Если это редактирование, заполняем форму
         if (task) {
             document.getElementById('eventId').value = task.id;
             document.getElementById('eventTitle').value = task.title || '';
@@ -428,7 +369,6 @@ export class CalendarModule {
             document.getElementById('eventProject').value = task.project_id || '';
             document.getElementById('eventAmount').value = task.amount || 0;
             
-            // Устанавливаем даты
             if (task.event_date) {
                 const startDate = new Date(task.event_date);
                 document.getElementById('eventStartDate').value = startDate.toISOString().slice(0, 16);
@@ -439,17 +379,14 @@ export class CalendarModule {
                 document.getElementById('eventEndDate').value = endDate.toISOString().slice(0, 16);
             }
         } else if (dateStr) {
-            // Если передан dateStr, устанавливаем начальную дату
             const date = new Date(dateStr);
-            date.setHours(date.getHours() + 1); // Через час
+            date.setHours(date.getHours() + 1);
             document.getElementById('eventStartDate').value = date.toISOString().slice(0, 16);
             
-            // Устанавливаем окончание через час после начала
             const endDate = new Date(date);
             endDate.setHours(endDate.getHours() + 1);
             document.getElementById('eventEndDate').value = endDate.toISOString().slice(0, 16);
         } else {
-            // По умолчанию устанавливаем дату на сейчас + 1 час
             const now = new Date();
             now.setHours(now.getHours() + 1);
             document.getElementById('eventStartDate').value = now.toISOString().slice(0, 16);
@@ -459,14 +396,11 @@ export class CalendarModule {
             document.getElementById('eventEndDate').value = endDate.toISOString().slice(0, 16);
         }
         
-        // Открываем модальное окно
         modal.classList.add('show');
         
-        // Инициализируем кастомные select после небольшой задержки для гарантии готовности DOM
         setTimeout(() => {
             initAllCustomSelects(modal, { searchable: true });
             
-            // Обновляем значения кастомных select если они были установлены
             if (task) {
                 const columnEl = document.getElementById('eventColumn');
                 const clientEl = document.getElementById('eventClient');
@@ -478,13 +412,9 @@ export class CalendarModule {
         }, 50);
     }
 
-    /**
-     * Обновить селекты в форме встречи
-     */
     updateEventSelects() {
         const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
         
-        // Обновляем селект колонок
         const columnSelect = document.getElementById('eventColumn');
         if (columnSelect && this.app.columns) {
             columnSelect.innerHTML = `<option value="">${t('event.selectStatus')}</option>`;
@@ -496,19 +426,17 @@ export class CalendarModule {
             });
         }
         
-        // Обновляем селект клиентов
         const clientSelect = document.getElementById('eventClient');
         if (clientSelect && this.app.clients) {
             clientSelect.innerHTML = `<option value="">${t('event.noClient')}</option>`;
             this.app.clients.forEach(client => {
                 const option = document.createElement('option');
                 option.value = client.id;
-                option.textContent = `${client.name}${client.company ? ` (${client.company})` : ''}`;
+                option.textContent = `${unescapeHtml(client.name || '')}${client.company ? ` (${unescapeHtml(client.company || '')})` : ''}`;
                 clientSelect.appendChild(option);
             });
         }
         
-        // Обновляем селект проектов
         const projectSelect = document.getElementById('eventProject');
         if (projectSelect && this.app.projects) {
             projectSelect.innerHTML = `<option value="">${t('event.noProject')}</option>`;
@@ -589,10 +517,8 @@ export class CalendarModule {
                 modal.classList.remove('show');
             }
             
-            // Перезагружаем данные
             await this.app.loadAppData();
             
-            // Обновляем календарь
             await this.refresh();
             
             // Показываем уведомление
@@ -620,9 +546,8 @@ export class CalendarModule {
         }
     }
 
-    /**
-     * Получить статистику событий для дашборда
-     */
+    //  Статистика 
+
     getEventsStats() {
         const events = this.events || [];
         const now = new Date();

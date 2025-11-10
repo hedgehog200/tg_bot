@@ -26,6 +26,8 @@
 @import './components/select2-custom.css';
 @import './components/custom-select.css';
 @import './components/visual-enhancements.css';
+@import './components/settings.css';
+@import './components/profile.css';
 
 /* Layout */
 @import './layout/app.css';

@@ -1,7 +1,3 @@
-/**
- * API маршруты для управления проектами
- */
-
 const express = require('express');
 const router = express.Router();
 const authenticateToken = require('../middleware/auth');
@@ -13,10 +9,12 @@ const { validateProject } = require('../middleware/validators');
 const { logAudit } = require('../utils/auditLogger');
 const corsMiddleware = require('../middleware/cors');
 
-// Middleware для CORS
+// Middleware
+
 router.use(corsMiddleware);
 
-// Получить все проекты пользователя
+// Маршруты
+
 router.get('/', authenticateToken, async (req, res) => {
     try {
         const userId = req.user.userId || req.user.id;
@@ -48,10 +46,12 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
-// Получить проект по ID
 router.get('/:id', authenticateToken, async (req, res) => {
     try {
-        const projectId = req.params.id;
+        const projectId = parseInt(req.params.id);
+        if (isNaN(projectId) || projectId <= 0) {
+            return res.status(400).json({ error: 'Invalid project ID' });
+        }
         const userId = req.user.userId || req.user.id;
 
         const project = await dbAsync.get(`
@@ -69,7 +69,6 @@ router.get('/:id', authenticateToken, async (req, res) => {
             return res.status(404).json({ error: 'Проект не найден' });
         }
 
-        // Получаем задачи проекта
         const tasks = await dbAsync.all(`
             SELECT t.*, c.name as column_name
             FROM tickets t
@@ -87,7 +86,6 @@ router.get('/:id', authenticateToken, async (req, res) => {
     }
 });
 
-// Создать новый проект
 router.post('/', authenticateToken, strictLimiter, validateProject, async (req, res) => {
     try {
         const { name, description, client_id, status, start_date, end_date, budget } = req.body;
@@ -111,7 +109,6 @@ router.post('/', authenticateToken, strictLimiter, validateProject, async (req, 
 
         logger.success('Проект создан', { projectId: result.lastID });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'project',
@@ -129,7 +126,6 @@ router.post('/', authenticateToken, strictLimiter, validateProject, async (req, 
             request: req
         });
 
-        // Получаем созданный проект
         const project = await dbAsync.get(`
             SELECT p.*, 
                    c.name as client_name, 
@@ -147,16 +143,17 @@ router.post('/', authenticateToken, strictLimiter, validateProject, async (req, 
     }
 });
 
-// Обновить проект
 router.put('/:id', authenticateToken, strictLimiter, validateProject, async (req, res) => {
     try {
-        const projectId = req.params.id;
+        const projectId = parseInt(req.params.id);
+        if (isNaN(projectId) || projectId <= 0) {
+            return res.status(400).json({ error: 'Invalid project ID' });
+        }
         const { name, description, client_id, status, start_date, end_date, budget } = req.body;
         const userId = req.user.userId || req.user.id;
 
         logger.info('Обновление проекта', { projectId });
 
-        // Проверяем, принадлежит ли проект пользователю
         const project = await dbAsync.get(
             "SELECT * FROM projects WHERE id = ? AND user_id = ?",
             [projectId, userId]
@@ -187,7 +184,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateProject, async (req
             budget: budget || 0
         };
 
-        // Обновляем проект
         const result = await dbAsync.run(`
             UPDATE projects 
             SET name = ?, description = ?, client_id = ?, status = ?, 
@@ -211,7 +207,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateProject, async (req
 
         logger.success('Проект обновлен', { projectId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'project',
@@ -222,7 +217,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateProject, async (req
             request: req
         });
 
-        // Получаем обновленный проект
         const updatedProject = await dbAsync.get(`
             SELECT p.*, 
                    c.name as client_name, 
@@ -240,15 +234,16 @@ router.put('/:id', authenticateToken, strictLimiter, validateProject, async (req
     }
 });
 
-// Удалить проект
 router.delete('/:id', authenticateToken, strictLimiter, async (req, res) => {
     try {
-        const projectId = req.params.id;
+        const projectId = parseInt(req.params.id);
+        if (isNaN(projectId) || projectId <= 0) {
+            return res.status(400).json({ error: 'Invalid project ID' });
+        }
         const userId = req.user.userId || req.user.id;
 
         logger.info('Удаление проекта', { projectId });
 
-        // Проверяем, принадлежит ли проект пользователю
         const project = await dbAsync.get(
             "SELECT * FROM projects WHERE id = ? AND user_id = ?",
             [projectId, userId]
@@ -258,7 +253,6 @@ router.delete('/:id', authenticateToken, strictLimiter, async (req, res) => {
             return res.status(404).json({ error: 'Проект не найден' });
         }
 
-        // Проверяем, есть ли задачи в проекте
         const tasksCount = await dbAsync.get(
             "SELECT COUNT(*) as count FROM tickets WHERE project_id = ?",
             [projectId]
@@ -270,7 +264,6 @@ router.delete('/:id', authenticateToken, strictLimiter, async (req, res) => {
             });
         }
 
-        // Удаляем проект
         const result = await dbAsync.run(
             "DELETE FROM projects WHERE id = ? AND user_id = ?",
             [projectId, userId]
@@ -282,7 +275,6 @@ router.delete('/:id', authenticateToken, strictLimiter, async (req, res) => {
 
         logger.success('Проект удален', { projectId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'project',

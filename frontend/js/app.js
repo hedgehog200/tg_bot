@@ -1,8 +1,3 @@
-/**
- * Главный файл приложения ClientFlow
- * Объединяет все модули в единое приложение
- */
-
 import { CONFIG } from './core/config.js';
 import { AuthModule } from './modules/auth.js';
 import { ApiModule } from './modules/api.js';
@@ -15,12 +10,10 @@ import { CalendarModule } from './modules/calendar.js';
 import { ProjectsModule } from './modules/projects.js';
 import { escapeHtml } from './utils/formatter.js';
 import { showElement, hideElement, getElement } from './utils/dom.js';
+import { unescapeHtml } from './utils/html-unescape.js';
 
 class ClientFlowApp {
     constructor() {
-        console.log('🚀 Инициализация ClientFlow', CONFIG.isMobile ? 'Мобильная версия' : 'Десктопная версия');
-        
-        // Модули
         this.auth = new AuthModule(this);
         this.api = new ApiModule(this.auth);
         this.language = new LanguageModule(this);
@@ -31,89 +24,72 @@ class ClientFlowApp {
         this.calendarModule = new CalendarModule(this, this.api);
         this.dragDrop = new DragDropModule(this);
         
-        // Состояние
         this.tasks = [];
         this.columns = [];
         this.allTasks = [];
         this.projects = [];
         this.isLoading = false;
-        this.notifications = this.loadNotifications(); // Загружаем из localStorage
+        this.notifications = this.loadNotifications();
         this.unreadCount = 0;
+        this.currentTheme = 'light';
         
-        // Инициализация
         this.init();
     }
 
+    // Инициализация
+    
     async init() {
         try {
-            console.log('🔍 Проверка аутентификации...');
-            
-            // Проверяем токен
             const token = this.auth.getToken();
             if (!token) {
-                console.log('❌ Токен не найден, показываем форму входа');
                 this.auth.showAuthForms();
                 return;
             }
 
-            // Проверяем валидность токена
             const isValid = await this.auth.verifyToken(token);
             if (!isValid) {
-                console.log('❌ Токен недействителен');
                 localStorage.removeItem('token');
                 this.auth.showAuthForms();
                 return;
             }
-
-            console.log('✅ Пользователь аутентифицирован');
             await this.loadAppData();
             this.showApp();
             
         } catch (error) {
-            console.error('❌ Ошибка инициализации:', error);
             this.showError('Ошибка загрузки приложения');
             this.auth.showAuthForms();
         }
     }
 
+    // Загрузка данных
+    
     async loadAppData() {
         if (this.isLoading) {
-            console.log('⏳ Данные уже загружаются, пропускаем...');
             return;
         }
         
         try {
             this.isLoading = true;
-            console.log('🔄 Начало загрузки данных...');
-            console.log('📊 Загрузка данных...');
             this.showLoading('Загрузка данных...');
 
-            // Загружаем данные через модули
             this.columns = await this.api.loadColumns();
             this.tasks = await this.api.loadTasks();
             this.clients = await this.api.loadClients();
             this.projects = await this.api.loadProjects();
             
             this.allTasks = this.tasks;
-
-            console.log('✅ Данные загружены:', {
-                tasks: this.tasks.length,
-                columns: this.columns.length,
-                clients: this.clients.length,
-                projects: this.projects.length
-            });
-
             this.hideLoading();
             this.isLoading = false;
             
         } catch (error) {
-            console.error('❌ Ошибка загрузки данных:', error);
             this.isLoading = false;
             this.hideLoading();
             throw error;
         }
     }
 
+    // Отображение интерфейса
+    
     showApp() {
         console.log('🎨 Отображение главного интерфейса');
         
@@ -123,30 +99,22 @@ class ClientFlowApp {
         if (appElement) showElement(appElement);
         if (authElement) hideElement(authElement);
         
-        // Показываем информацию пользователя
         const currentUser = this.auth.getCurrentUser();
         if (currentUser) {
             const userSpan = getElement('currentUser');
             if (userSpan) {
                 userSpan.textContent = currentUser.username;
             }
-            // Обновляем аватар
             const userAvatar = getElement('userAvatar');
             if (userAvatar) {
                 userAvatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.username)}&background=3b82f6&color=fff`;
             }
         }
         
-        // Показываем вид Kanban по умолчанию
         this.switchView('kanban');
         
-        // Используем requestAnimationFrame для гарантии, что DOM готов
-        // Это гарантирует, что все изменения DOM применены перед рендерингом
         requestAnimationFrame(() => {
-            // Дополнительная проверка через небольшую задержку для гарантии готовности
-            // Увеличиваем задержку для надежности после регистрации/входа
             setTimeout(() => {
-                // Убеждаемся, что kanbanView активен перед рендерингом
                 const kanbanView = getElement('kanbanView');
                 if (!kanbanView || !kanbanView.classList.contains('active')) {
                     console.warn('Kanban вид не активен, переключаем');
@@ -154,51 +122,34 @@ class ClientFlowApp {
                 }
                 
                 this.renderColumns();
-                
-                // Обновляем фильтр клиентов
                 this.updateClientFilter();
-                
-                // Устанавливаем event listeners
                 this.setupEventListeners();
-                
-                // Инициализируем Drag & Drop
                 this.dragDrop.init();
-                
-                // Инициализируем систему уведомлений
                 this.initNotifications();
-                
-                // Настройка переключателя языка (после загрузки DOM)
                 this.setupLanguageSwitcher();
-                
-                // Применяем переводы к странице
+                this.initTheme();
                 this.translateDynamicContent();
             }, 100);
         });
     }
 
-    /**
-     * Переключение между видами
-     */
+    // Управление видами
+    
     switchView(viewName) {
         console.log('🔄 Переключение на вид:', viewName);
         
-        // Скрываем все виды
         document.querySelectorAll('.view-content').forEach(view => {
             view.classList.remove('active');
         });
         
-        // Показываем выбранный вид
         const viewId = `${viewName}View`;
         const targetView = getElement(viewId);
         
         if (targetView) {
             targetView.classList.add('active');
             
-            // Загружаем контент для специфичных видов
             if (viewName === 'dashboard') {
-                // Загружаем данные если еще не загружены
                 this.loadDashboardContent().then(() => {
-                    // Показываем модальное окно дашборда
                     if (this.dashboardModule) {
                         this.dashboardModule.showDashboard();
                     }
@@ -209,10 +160,13 @@ class ClientFlowApp {
                 this.loadCalendarContent();
             } else if (viewName === 'projects') {
                 this.loadProjectsContent();
+            } else if (viewName === 'profile') {
+                this.loadProfileContent();
+            } else if (viewName === 'settings') {
+                this.loadSettingsContent();
             }
         } else {
             console.warn('⚠️ Вид не найден:', viewId);
-            // Показываем Kanban по умолчанию
             const kanbanView = getElement('kanbanView');
             if (kanbanView) {
                 kanbanView.classList.add('active');
@@ -220,37 +174,83 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Загрузка контента дашборда
-     * Теперь дашборд показывается в модальном окне
-     */
+    // Загрузка контента видов
+    
+    loadProfileContent() {
+        const username = this.auth.getUsername() || 'User';
+        const usernameInput = getElement('profileUsernameInput');
+        const profileUsername = getElement('profileUsername');
+        const profileEmail = getElement('profileEmail');
+        const profileEmailInput = getElement('profileEmailInput');
+        
+        if (usernameInput) {
+            usernameInput.value = username;
+        }
+        if (profileUsername) {
+            profileUsername.textContent = username;
+        }
+        if (profileEmail) {
+            profileEmail.textContent = `${username}@example.com`;
+        }
+        if (profileEmailInput) {
+            profileEmailInput.value = `${username}@example.com`;
+        }
+        
+        const tasksCount = getElement('profileTasksCount');
+        const clientsCount = getElement('profileClientsCount');
+        const projectsCount = getElement('profileProjectsCount');
+        
+        if (tasksCount) {
+            tasksCount.textContent = this.tasks?.length || 0;
+        }
+        if (clientsCount) {
+            clientsCount.textContent = this.clients?.length || 0;
+        }
+        if (projectsCount) {
+            projectsCount.textContent = this.projects?.length || 0;
+        }
+        
+        const profileAvatar = getElement('profileAvatar');
+        if (profileAvatar) {
+            profileAvatar.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(username)}&background=4f46e5&color=fff&size=128`;
+        }
+    }
+    
+    loadSettingsContent() {
+        const lightBtn = getElement('appThemeLightBtn');
+        const darkBtn = getElement('appThemeDarkBtn');
+        
+        if (lightBtn && darkBtn) {
+            if (this.currentTheme === 'light') {
+                lightBtn.classList.add('active');
+                darkBtn.classList.remove('active');
+            } else {
+                lightBtn.classList.remove('active');
+                darkBtn.classList.add('active');
+            }
+        }
+    }
+    
     async loadDashboardContent() {
-        // Просто открываем модальное окно дашборда
         if (this.dashboardModule) {
             this.dashboardModule.showDashboard();
         }
         return Promise.resolve();
     }
 
-    /**
-     * Загрузка контента клиентов
-     */
     async loadClientsContent() {
         const clientsContent = getElement('clientsContent');
         if (!clientsContent) return;
         
         try {
-            // Показываем загрузку
             const loadingText = this.language ? this.language.t('message.loadingClients') : 'Список клиентов загружается...';
             clientsContent.innerHTML = `<div style="text-align: center; padding: 40px;"><i class="fas fa-spinner fa-spin"></i> <p>${loadingText}</p></div>`;
             
-            // Загружаем клиентов если еще не загружены
             if (!this.clients || this.clients.length === 0) {
                 await this.clientsModule.loadClients();
                 this.clients = this.clientsModule.clients || [];
             }
             
-            // Отображаем список клиентов
             this.renderClientsInView();
         } catch (error) {
             console.error('❌ Ошибка загрузки клиентов:', error);
@@ -259,9 +259,8 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Отображение списка клиентов в основном виде
-     */
+    // Рендеринг видов
+    
     renderClientsInView() {
         const clientsContent = getElement('clientsContent');
         if (!clientsContent) return;
@@ -285,7 +284,6 @@ class ClientFlowApp {
             return;
         }
 
-        // Создаем таблицу/список клиентов
         clientsContent.innerHTML = `
             <div class="clients-table-container">
                 <table class="clients-table">
@@ -305,10 +303,8 @@ class ClientFlowApp {
             </div>
         `;
 
-        // Добавляем обработчики для кнопок действий
         this.setupClientsViewEventListeners();
         
-        // Обработчик для кнопки добавления из пустого состояния
         const addBtnFromEmpty = document.getElementById('addClientFromEmptyState');
         if (addBtnFromEmpty) {
             addBtnFromEmpty.addEventListener('click', () => {
@@ -317,9 +313,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Создать строку таблицы для клиента
-     */
     createClientTableRow(client, t) {
         const name = escapeHtml(client.name || '');
         const company = escapeHtml(client.company || '');
@@ -351,14 +344,12 @@ class ClientFlowApp {
         `;
     }
 
-    /**
-     * Настройка обработчиков событий для вида клиентов
-     */
+    // Обработчики событий
+    
     setupClientsViewEventListeners() {
         const tableBody = document.getElementById('clientsTableBody');
         if (!tableBody) return;
 
-        // Используем делегирование событий
         tableBody.addEventListener('click', (e) => {
             const editBtn = e.target.closest('.edit-client-btn');
             const deleteBtn = e.target.closest('.delete-client-btn');
@@ -378,25 +369,18 @@ class ClientFlowApp {
         });
     }
     
-    /**
-     * Загрузка контента календаря
-     */
     async loadCalendarContent() {
         const calendarView = getElement('calendarView');
         if (!calendarView) return;
 
         try {
-            // Инициализируем календарь если еще не инициализирован
             if (this.calendarModule && !this.calendarModule.calendar) {
                 await this.calendarModule.init();
             } else if (this.calendarModule) {
-                // Обновляем события и переустанавливаем обработчики
                 await this.calendarModule.refresh();
             }
             
-            // Убеждаемся, что обработчики установлены (на случай, если вид был скрыт)
             if (this.calendarModule) {
-                // Небольшая задержка для гарантии, что DOM готов
                 setTimeout(() => {
                     this.calendarModule.setupEventListeners();
                 }, 100);
@@ -406,30 +390,22 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Загрузка контента проектов
-     */
     async loadProjectsContent() {
         const projectsView = getElement('projectsView');
         if (!projectsView) return;
 
         try {
-            // Загружаем проекты если еще не загружены
             if (!this.projects || this.projects.length === 0) {
                 await this.projectsModule.loadProjects();
                 this.projects = this.projectsModule.projects || [];
             }
             
-            // Отображаем список проектов
             this.renderProjectsView();
         } catch (error) {
             console.error('❌ Ошибка загрузки проектов:', error);
         }
     }
 
-    /**
-     * Отображение списка проектов в основном виде
-     */
     renderProjectsView() {
         const projectsContent = getElement('projectsContent');
         if (!projectsContent) return;
@@ -444,37 +420,20 @@ class ClientFlowApp {
                     <i class="fas fa-project-diagram" style="font-size: 64px; color: var(--text-secondary); opacity: 0.3; margin-bottom: 20px;"></i>
                     <h3 style="color: var(--text-secondary); margin-bottom: 12px;">${emptyText}</h3>
                     <p style="color: var(--text-secondary); margin-bottom: 24px;">Создайте первый проект для организации ваших задач</p>
-                    <button class="btn btn-primary" id="addProjectFromEmptyState">
-                        <i class="fas fa-plus"></i>
-                        <span>${t('project.add')}</span>
-                    </button>
                 </div>
             `;
-            
-            // Обработчик для кнопки добавления из пустого состояния
-            const addBtnFromEmpty = document.getElementById('addProjectFromEmptyState');
-            if (addBtnFromEmpty) {
-                addBtnFromEmpty.addEventListener('click', () => {
-                    this.projectsModule.showProjectModal();
-                });
-            }
             return;
         }
 
-        // Создаем список проектов
         projectsContent.innerHTML = `
             <div class="projects-grid">
                 ${projects.map(project => this.createProjectCard(project, t)).join('')}
             </div>
         `;
 
-        // Добавляем обработчики
         this.setupProjectsViewEventListeners();
     }
 
-    /**
-     * Создать карточку проекта
-     */
     createProjectCard(project, t) {
         const client = this.clients.find(c => c.id === project.client_id);
         const tasks = this.tasks.filter(t => t.project_id === project.id);
@@ -511,7 +470,7 @@ class ClientFlowApp {
                         ${client ? `
                             <div class="project-info-item">
                                 <i class="fas fa-user"></i>
-                                <span>${escapeHtml(client.name)}${client.company ? ` (${escapeHtml(client.company)})` : ''}</span>
+                                <span>${escapeHtml(unescapeHtml(client.name || ''))}${client.company ? ` (${escapeHtml(unescapeHtml(client.company || ''))})` : ''}</span>
                             </div>
                         ` : ''}
                         
@@ -550,14 +509,10 @@ class ClientFlowApp {
         `;
     }
 
-    /**
-     * Настройка обработчиков событий для вида проектов
-     */
     setupProjectsViewEventListeners() {
         const projectsGrid = document.querySelector('.projects-grid');
         if (!projectsGrid) return;
 
-        // Используем делегирование событий
         projectsGrid.addEventListener('click', (e) => {
             const editBtn = e.target.closest('.edit-project-btn');
             const deleteBtn = e.target.closest('.delete-project-btn');
@@ -574,9 +529,8 @@ class ClientFlowApp {
         });
     }
 
-    /**
-     * Обновить фильтр клиентов
-     */
+    // Фильтрация
+    
     updateClientFilter() {
         const clientFilter = document.getElementById('clientFilter');
         if (!clientFilter || !this.clients) return;
@@ -587,21 +541,21 @@ class ClientFlowApp {
         this.clients.forEach(client => {
             const option = document.createElement('option');
             option.value = client.id;
-            option.textContent = `${client.name}${client.company ? ` (${client.company})` : ''}`;
+            option.textContent = `${unescapeHtml(client.name || '')}${client.company ? ` (${unescapeHtml(client.company || '')})` : ''}`;
             clientFilter.appendChild(option);
         });
         
         // Инициализируем Select2 если доступен
         if (typeof $ !== 'undefined' && $.fn.select2) {
+            const placeholderText = this.language ? this.language.t('header.allClients') : 'Все клиенты';
             $(clientFilter).select2({
                 theme: 'bootstrap-5',
                 width: '100%',
-                placeholder: 'Все клиенты',
+                placeholder: placeholderText,
                 allowClear: true
             });
         }
         
-        // Обработчик фильтрации
         clientFilter.addEventListener('change', (e) => {
             const clientId = e.target.value;
             if (clientId) {
@@ -613,10 +567,11 @@ class ClientFlowApp {
         });
     }
     
+    // Основные обработчики событий
+    
     setupEventListeners() {
         console.log('🎯 Установка event listeners');
         
-        // Кнопки добавления задач
         document.addEventListener('click', (e) => {
             const addBtn = e.target.closest('.add-task-btn');
             if (addBtn) {
@@ -626,7 +581,6 @@ class ClientFlowApp {
             }
         });
         
-        // Кнопки действий с задачами
         document.addEventListener('click', (e) => {
             const editBtn = e.target.closest('.edit');
             const deleteBtn = e.target.closest('.delete');
@@ -647,7 +601,6 @@ class ClientFlowApp {
             }
         });
         
-        // Кнопки управления колонками
         const addColumnBtn = getElement('addColumnBtn');
         if (addColumnBtn) {
             addColumnBtn.addEventListener('click', () => {
@@ -692,13 +645,11 @@ class ClientFlowApp {
                 const viewName = item.dataset.view;
                 this.switchView(viewName);
                 
-                // Обновляем активное состояние навигации
                 document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
                 item.classList.add('active');
             });
         });
 
-        // Кнопки управления
         const exportBtn = getElement('exportBtn');
         const logoutBtn = getElement('logoutBtn');
         const addClientBtnHeader = getElement('addClientBtnHeader');
@@ -725,7 +676,6 @@ class ClientFlowApp {
             });
         }
         
-        // Профиль dropdown
         const profileDropdown = getElement('profileDropdown');
         if (profileDropdown) {
             profileDropdown.addEventListener('click', (e) => {
@@ -733,7 +683,32 @@ class ClientFlowApp {
             });
         }
         
-        // Модальное окно задач
+        const profileMenuItem = getElement('profileMenuItem');
+        if (profileMenuItem) {
+            profileMenuItem.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const dropdown = profileDropdown?.querySelector('.profile-dropdown-menu');
+                if (dropdown) {
+                    dropdown.classList.remove('show');
+                }
+                this.switchView('profile');
+            });
+        }
+        
+        const settingsMenuItem = getElement('settingsMenuItem');
+        if (settingsMenuItem) {
+            settingsMenuItem.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const dropdown = profileDropdown?.querySelector('.profile-dropdown-menu');
+                if (dropdown) {
+                    dropdown.classList.remove('show');
+                }
+                this.switchView('settings');
+            });
+        }
+        
         const taskForm = getElement('taskForm');
         if (taskForm) {
             taskForm.addEventListener('submit', async (e) => {
@@ -742,7 +717,6 @@ class ClientFlowApp {
             });
         }
         
-        // Модальное окно встреч
         const eventForm = getElement('eventForm');
         if (eventForm) {
             eventForm.addEventListener('submit', async (e) => {
@@ -751,7 +725,40 @@ class ClientFlowApp {
             });
         }
         
-        // Обработка дашборда
+        const projectForm = getElement('projectForm');
+        if (projectForm) {
+            projectForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.projectsModule.handleProjectSubmit(e.target);
+            });
+        }
+        
+        const addProjectBtn = getElement('addProjectBtn');
+        if (addProjectBtn) {
+            addProjectBtn.addEventListener('click', () => {
+                this.projectsModule.showProjectModal();
+            });
+        }
+        
+        const closeProjectModal = getElement('closeProjectModal');
+        const cancelProjectBtn = getElement('cancelProjectBtn');
+        if (closeProjectModal) {
+            closeProjectModal.addEventListener('click', () => {
+                const modal = document.getElementById('projectModal');
+                if (modal) {
+                    modal.classList.remove('show');
+                }
+            });
+        }
+        if (cancelProjectBtn) {
+            cancelProjectBtn.addEventListener('click', () => {
+                const modal = document.getElementById('projectModal');
+                if (modal) {
+                    modal.classList.remove('show');
+                }
+            });
+        }
+
         const dashboardNavItem = document.querySelector('[data-view="dashboard"]');
         if (dashboardNavItem) {
             dashboardNavItem.addEventListener('click', () => {
@@ -761,7 +768,6 @@ class ClientFlowApp {
             });
         }
 
-        // Закрытие модального окна дашборда
         const closeDashboardBtn = getElement('closeDashboardModal');
         if (closeDashboardBtn) {
             closeDashboardBtn.addEventListener('click', () => {
@@ -769,7 +775,6 @@ class ClientFlowApp {
             });
         }
 
-        // Закрытие модалок
         document.addEventListener('click', (e) => {
             if (e.target.closest('.close-btn') || e.target.classList.contains('close-btn')) {
                 const modal = e.target.closest('.modal');
@@ -777,8 +782,23 @@ class ClientFlowApp {
                     modal.classList.remove('show');
                 }
             }
+            
+            if (e.target.classList.contains('modal')) {
+                e.target.classList.remove('show');
+            }
+        });
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const openModal = document.querySelector('.modal.show');
+                if (openModal) {
+                    openModal.classList.remove('show');
+                }
+            }
         });
     }
+    
+    // Рендеринг колонок
     
     renderColumns(retryCount = 0) {
         const maxRetries = 5;
@@ -789,7 +809,6 @@ class ClientFlowApp {
             retryCount
         });
         
-        // Проверяем, что колонки загружены
         if (!this.columns || !Array.isArray(this.columns)) {
             console.warn('⚠️ Колонки еще не загружены или имеют неверный формат', {
                 columns: this.columns,
@@ -801,20 +820,31 @@ class ClientFlowApp {
         
         if (this.columns.length === 0) {
             console.warn('⚠️ Список колонок пуст');
-            // Не возвращаемся, чтобы очистить контейнер
         }
         
-        // Проверяем, что kanbanView активен
         const kanbanView = getElement('kanbanView');
-        if (!kanbanView || !kanbanView.classList.contains('active')) {
-            console.warn('⚠️ Kanban вид не активен', { 
-                exists: !!kanbanView,
-                isActive: kanbanView?.classList.contains('active'),
-                retryCount 
-            });
+        if (!kanbanView) {
+            console.error('❌ Элемент kanbanView не найден в DOM');
             if (retryCount < maxRetries) {
                 setTimeout(() => {
                     console.log(`🔄 Повторная попытка рендеринга колонок (попытка ${retryCount + 1}/${maxRetries})`);
+                    this.renderColumns(retryCount + 1);
+                }, 200);
+                return;
+            }
+            return;
+        }
+        
+        if (!kanbanView.classList.contains('active')) {
+            console.warn('⚠️ Kanban вид не активен, переключаемся на него', { 
+                exists: !!kanbanView,
+                isActive: kanbanView.classList.contains('active'),
+                retryCount 
+            });
+            this.switchView('kanban');
+            if (retryCount < maxRetries) {
+                setTimeout(() => {
+                    console.log(`🔄 Повторная попытка рендеринга колонок после переключения вида (попытка ${retryCount + 1}/${maxRetries})`);
                     this.renderColumns(retryCount + 1);
                 }, 200);
                 return;
@@ -823,22 +853,24 @@ class ClientFlowApp {
         
         let container = getElement('columnsContainer');
         
-        // Если не нашли, пробуем другие способы
         if (!container) {
             container = document.getElementById('columnsContainer');
         }
         
-        // Если все еще не нашли, пробуем через querySelector
         if (!container) {
             container = document.querySelector('#columnsContainer');
         }
         
-        // Если не нашли и это не последняя попытка, повторяем
+        if (!container && kanbanView) {
+            container = kanbanView.querySelector('#columnsContainer');
+        }
+        
         if (!container) {
             console.error('❌ Элемент columnsContainer не найден в DOM', { 
                 retryCount,
                 kanbanViewExists: !!kanbanView,
-                kanbanViewActive: kanbanView?.classList.contains('active')
+                kanbanViewActive: kanbanView?.classList.contains('active'),
+                kanbanViewHTML: kanbanView ? kanbanView.innerHTML.substring(0, 200) : 'N/A'
             });
             
             if (retryCount < maxRetries) {
@@ -853,7 +885,6 @@ class ClientFlowApp {
             return;
         }
         
-        // Убеждаемся, что контейнер виден
         if (container.offsetParent === null) {
             console.warn('⚠️ Контейнер скрыт, делаем видимым');
             const kanbanViewContainer = container.closest('#kanbanView');
@@ -865,16 +896,12 @@ class ClientFlowApp {
         
         container.innerHTML = '';
         
-        // Создаем колонки
         this.columns.forEach(column => {
             const columnElement = this.createColumnElement(column);
             container.appendChild(columnElement);
         });
         
         console.log('✅ Колонки отрендерены:', this.columns.length);
-        
-        // Drag & Drop работает через делегирование событий
-        // Не нужно переинициализировать
     }
     
     createColumnElement(column) {
@@ -882,7 +909,6 @@ class ClientFlowApp {
         columnDiv.className = 'column';
         columnDiv.dataset.columnId = column.id;
         
-        // Фильтруем задачи для этой колонки, сравнивая как числа
         const columnTasks = this.tasks.filter(task => {
             const taskColumnId = parseInt(task.column_id);
             const columnId = parseInt(column.id);
@@ -924,13 +950,11 @@ class ClientFlowApp {
         return columnDiv;
     }
     
-    /**
-     * Показать модальное окно для создания/редактирования колонки
-     */
+    // Управление колонками
+    
     showColumnModal(column = null) {
         let modal = getElement('columnModal');
         if (!modal) {
-            // Создаем модальное окно, если его нет
             this.createColumnModal();
             modal = getElement('columnModal');
         }
@@ -955,9 +979,6 @@ class ClientFlowApp {
         if (modal) modal.classList.add('show');
     }
     
-    /**
-     * Создать модальное окно для колонок
-     */
     createColumnModal() {
         const modalHTML = `
             <div id="columnModal" class="modal">
@@ -985,7 +1006,6 @@ class ClientFlowApp {
         `;
         document.body.insertAdjacentHTML('beforeend', modalHTML);
         
-        // Обработчик формы
         const form = getElement('columnForm');
         if (form) {
             form.addEventListener('submit', async (e) => {
@@ -994,7 +1014,6 @@ class ClientFlowApp {
             });
         }
         
-        // Обработчик кнопки закрытия
         const closeBtn = getElement('columnModalCloseBtn');
         if (closeBtn) {
             closeBtn.addEventListener('click', () => {
@@ -1003,7 +1022,6 @@ class ClientFlowApp {
             });
         }
         
-        // Обработчик кнопки отмены
         const cancelBtn = getElement('columnModalCancelBtn');
         if (cancelBtn) {
             cancelBtn.addEventListener('click', () => {
@@ -1012,7 +1030,6 @@ class ClientFlowApp {
             });
         }
         
-        // Закрытие по клику вне модального окна
         const modal = getElement('columnModal');
         if (modal) {
             modal.addEventListener('click', (e) => {
@@ -1023,9 +1040,6 @@ class ClientFlowApp {
         }
     }
     
-    /**
-     * Обработка отправки формы колонки
-     */
     async handleColumnSubmit(form) {
         const columnId = form.dataset.columnId;
         const nameInput = form.querySelector('#columnName');
@@ -1039,22 +1053,18 @@ class ClientFlowApp {
         
         try {
             if (columnId) {
-                // Обновление
                 await this.api.updateColumn(parseInt(columnId), { name });
                 const t = this.language ? this.language.t.bind(this.language) : (key) => key;
                 this.showNotification(t('column.updated'), 'success');
             } else {
-                // Создание
                 await this.api.createColumn({ name });
                 const t = this.language ? this.language.t.bind(this.language) : (key) => key;
                 this.showNotification(t('column.created'), 'success');
             }
             
-            // Закрываем модальное окно
             const modal = getElement('columnModal');
             if (modal) modal.classList.remove('show');
             
-            // Перезагружаем данные
             await this.loadAppData();
             this.renderColumns();
         } catch (error) {
@@ -1074,24 +1084,18 @@ class ClientFlowApp {
             
             this.showNotification(message, 'error');
             
-            // Если ошибка связана с миграцией, показываем инструкцию
             if (message.includes('миграц') || message.includes('migrate')) {
-                // Это системное сообщение об ошибке, оставляем на английском или русском
                 alert('Необходимо обновить базу данных. Обратитесь к администратору или запустите миграцию на сервере.');
             }
         }
     }
     
-    /**
-     * Удалить колонку
-     */
     async deleteColumn(columnId) {
         try {
             await this.api.deleteColumn(columnId);
             const t = this.language ? this.language.t.bind(this.language) : (key) => key;
             this.showNotification(t('column.deleted'), 'success');
             
-            // Перезагружаем данные
             await this.loadAppData();
             this.renderColumns();
         } catch (error) {
@@ -1104,6 +1108,8 @@ class ClientFlowApp {
             }
         }
     }
+    
+    // Создание элементов
     
     createTaskCard(task) {
         const isLongDescription = task.description && task.description.length > 100;
@@ -1133,8 +1139,8 @@ class ClientFlowApp {
                 ${task.client_name ? `
                     <div class="task-client">
                         <i class="fas fa-user"></i>
-                        ${escapeHtml(task.client_name)}
-                        ${task.client_company ? `<span class="task-company"> (${escapeHtml(task.client_company)})</span>` : ''}
+                        ${escapeHtml(unescapeHtml(task.client_name || ''))}
+                        ${task.client_company ? `<span class="task-company"> (${escapeHtml(unescapeHtml(task.client_company || ''))})</span>` : ''}
                     </div>
                 ` : ''}
                 ${task.amount > 0 ? `
@@ -1152,6 +1158,8 @@ class ClientFlowApp {
             </div>
         `;
     }
+    
+    // Утилиты
     
     formatDate(dateString) {
         if (!dateString) return '';
@@ -1179,7 +1187,6 @@ class ClientFlowApp {
 
     showError(message) {
         console.error('❌ Ошибка:', message);
-        // Можно показать уведомление
     }
 
     showLoading(message = 'Загрузка...') {
@@ -1196,9 +1203,8 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Настройка переключателя языка
-     */
+    // Язык и тема
+    
     setupLanguageSwitcher() {
         console.log('🌐 Настройка переключателя языка...');
         const languageBtn = getElement('languageBtn');
@@ -1216,7 +1222,6 @@ class ClientFlowApp {
         
         console.log('✅ Элементы переключателя языка найдены');
         
-        // Открытие/закрытие dropdown
         languageBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -1226,7 +1231,6 @@ class ClientFlowApp {
             console.log('📋 Dropdown:', isOpen ? 'закрыт' : 'открыт');
         });
         
-        // Закрытие при клике вне dropdown
         document.addEventListener('click', (e) => {
             if (languageBtn && languageDropdown && 
                 !languageBtn.contains(e.target) && 
@@ -1235,7 +1239,6 @@ class ClientFlowApp {
             }
         });
         
-        // Выбор языка - используем делегирование событий
         languageDropdown.addEventListener('click', (e) => {
             const option = e.target.closest('.language-option');
             if (!option) return;
@@ -1248,43 +1251,57 @@ class ClientFlowApp {
                 languageDropdown.classList.remove('show');
                 console.log('✅ Язык изменен на:', lang);
                 this.language.updateLanguageSwitcher();
-                // Переводим динамические элементы
                 this.translateDynamicContent();
             } else {
                 console.error('❌ Ошибка переключения языка');
             }
         });
         
-        // Инициализация отображения текущего языка
         if (this.language) {
             this.language.updateLanguageSwitcher();
             console.log('✅ Инициализация переключателя языка завершена');
         }
     }
     
-    /**
-     * Перевести динамически создаваемый контент
-     */
     translateDynamicContent() {
         if (!this.language) return;
         
-        // Обновляем placeholder'ы
         document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
             const key = element.getAttribute('data-i18n-placeholder');
             element.placeholder = this.language.t(key);
         });
         
-        // Обновляем элементы с data-i18n
+        document.querySelectorAll('[data-i18n-title]').forEach(element => {
+            const key = element.getAttribute('data-i18n-title');
+            element.title = this.language.t(key);
+        });
+        
         document.querySelectorAll('[data-i18n]').forEach(element => {
             const key = element.getAttribute('data-i18n');
             if (element.tagName === 'INPUT' && (element.type === 'submit' || element.type === 'button')) {
                 element.value = this.language.t(key);
             } else if (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') {
-                // Не трогаем value для обычных input'ов
+            } else if (element.tagName === 'OPTION') {
+                element.textContent = this.language.t(key);
             } else {
                 element.textContent = this.language.t(key);
             }
         });
+        
+        // Обновляем placeholder Select2 для фильтра клиентов
+        const clientFilter = document.getElementById('clientFilter');
+        if (clientFilter && typeof $ !== 'undefined' && $.fn.select2) {
+            const placeholderText = this.language.t('header.allClients');
+            if ($(clientFilter).hasClass('select2-hidden-accessible')) {
+                $(clientFilter).select2('destroy');
+                $(clientFilter).select2({
+                    theme: 'bootstrap-5',
+                    width: '100%',
+                    placeholder: placeholderText,
+                    allowClear: true
+                });
+            }
+        }
     }
     
     /**
@@ -1297,14 +1314,12 @@ class ClientFlowApp {
         const markAllReadBtn = getElement('markAllRead');
         const clearAllBtn = getElement('clearAllNotifications');
         
-        // Открытие панели уведомлений
         if (notificationsBtn) {
             notificationsBtn.addEventListener('click', () => {
                 this.toggleNotificationsPanel();
             });
         }
         
-        // Закрытие панели
         if (closePanelBtn) {
             closePanelBtn.addEventListener('click', () => {
                 this.closeNotificationsPanel();
@@ -1317,28 +1332,83 @@ class ClientFlowApp {
             });
         }
         
-        // Отметить все как прочитанные
         if (markAllReadBtn) {
             markAllReadBtn.addEventListener('click', () => {
                 this.markAllNotificationsRead();
             });
         }
         
-        // Очистить все уведомления
         if (clearAllBtn) {
             clearAllBtn.addEventListener('click', () => {
                 this.clearAllNotifications();
             });
         }
         
-        // Обновляем отображение
         this.updateNotificationsDisplay();
         this.updateNotificationBadge();
     }
-
+    
     /**
-     * Загрузить уведомления из localStorage
+     * Инициализация темы приложения
      */
+    initTheme() {
+        // Загружаем сохраненную тему
+        const savedTheme = localStorage.getItem('appTheme') || 'light';
+        this.setTheme(savedTheme);
+        
+        this.setupThemeToggle();
+    }
+    
+    setupThemeToggle() {
+        const lightBtn = getElement('appThemeLightBtn');
+        const darkBtn = getElement('appThemeDarkBtn');
+        
+        if (!lightBtn || !darkBtn) return;
+        
+        this.updateThemeButtons();
+        
+        lightBtn.addEventListener('click', () => {
+            this.setTheme('light');
+        });
+        
+        darkBtn.addEventListener('click', () => {
+            this.setTheme('dark');
+        });
+    }
+    
+    setTheme(theme) {
+        this.currentTheme = theme;
+        
+        document.body.setAttribute('data-theme', theme);
+        localStorage.setItem('appTheme', theme);
+        this.updateThemeButtons();
+        
+        if (this.dashboardModule) {
+            this.dashboardModule.setTheme(theme);
+        }
+        
+        console.log('✅ Тема приложения установлена:', theme);
+    }
+    
+    updateThemeButtons() {
+        const lightBtn = getElement('appThemeLightBtn');
+        const darkBtn = getElement('appThemeDarkBtn');
+        
+        if (!lightBtn || !darkBtn) return;
+        
+        if (this.currentTheme === 'light') {
+            lightBtn.classList.add('active');
+            darkBtn.classList.remove('active');
+        } else {
+            darkBtn.classList.add('active');
+            lightBtn.classList.remove('active');
+        }
+    }
+    
+    getTheme() {
+        return this.currentTheme;
+    }
+
     loadNotifications() {
         try {
             const stored = localStorage.getItem('appNotifications');
@@ -1349,9 +1419,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Сохранить уведомления в localStorage
-     */
     saveNotifications() {
         try {
             localStorage.setItem('appNotifications', JSON.stringify(this.notifications));
@@ -1360,9 +1427,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Добавить уведомление в список
-     */
     addNotificationToList(message, type = 'info') {
         const notification = {
             id: Date.now(),
@@ -1372,9 +1436,9 @@ class ClientFlowApp {
             timestamp: new Date().toISOString()
         };
         
-        this.notifications.unshift(notification); // Добавляем в начало
+        this.notifications.unshift(notification);
         if (this.notifications.length > 50) {
-            this.notifications = this.notifications.slice(0, 50); // Ограничиваем 50
+            this.notifications = this.notifications.slice(0, 50);
         }
         
         this.saveNotifications();
@@ -1382,16 +1446,11 @@ class ClientFlowApp {
         this.updateNotificationBadge();
     }
 
-    /**
-     * Показать всплывающее уведомление и добавить в список
-     */
     showNotification(message, type = 'info') {
         console.log(`📢 Уведомление (${type}):`, message);
         
-        // Добавляем в список
         this.addNotificationToList(message, type);
         
-        // Показываем всплывающее уведомление
         const container = getElement('notifications');
         if (!container) return;
 
@@ -1435,9 +1494,6 @@ class ClientFlowApp {
         }, 5000);
     }
 
-    /**
-     * Обновить отображение списка уведомлений
-     */
     updateNotificationsDisplay() {
         const list = getElement('notificationsList');
         if (!list) return;
@@ -1486,7 +1542,6 @@ class ClientFlowApp {
             `;
         }).join('');
         
-        // Добавляем обработчики
         list.querySelectorAll('.notification-item').forEach(item => {
             item.addEventListener('click', (e) => {
                 if (!e.target.closest('.notification-item-close')) {
@@ -1505,9 +1560,6 @@ class ClientFlowApp {
         });
     }
 
-    /**
-     * Обновить бейдж с количеством непрочитанных
-     */
     updateNotificationBadge() {
         const badge = document.querySelector('.notification-badge');
         if (!badge) return;
@@ -1522,9 +1574,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Открыть/закрыть панель уведомлений
-     */
     toggleNotificationsPanel() {
         const panel = getElement('notificationsPanel');
         const overlay = getElement('notificationsPanelOverlay');
@@ -1540,9 +1589,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Закрыть панель уведомлений
-     */
     closeNotificationsPanel() {
         const panel = getElement('notificationsPanel');
         const overlay = getElement('notificationsPanelOverlay');
@@ -1550,10 +1596,7 @@ class ClientFlowApp {
         if (panel) panel.classList.remove('open');
         if (overlay) overlay.classList.remove('active');
     }
-
-    /**
-     * Отметить уведомление как прочитанное
-     */
+    
     markNotificationRead(id) {
         const notification = this.notifications.find(n => n.id === id);
         if (notification && !notification.read) {
@@ -1564,9 +1607,6 @@ class ClientFlowApp {
         }
     }
 
-    /**
-     * Удалить уведомление
-     */
     removeNotification(id) {
         this.notifications = this.notifications.filter(n => n.id !== id);
         this.saveNotifications();
@@ -1596,6 +1636,7 @@ class ClientFlowApp {
             title,
             message,
             type: 'warning',
+            confirmButtonText: t('notification.clearAll') || 'Очистить',
             onConfirm: () => {
                 this.notifications = [];
                 this.saveNotifications();
@@ -1606,11 +1647,7 @@ class ClientFlowApp {
         });
     }
 
-    /**
-     * Показать модальное окно подтверждения
-     */
-    showConfirmModal({ title, message, type = 'warning', onConfirm, onCancel }) {
-        // Удаляем существующее модальное окно если есть
+    showConfirmModal({ title, message, type = 'warning', onConfirm, onCancel, confirmButtonText }) {
         const existingModal = document.getElementById('confirmModal');
         if (existingModal) {
             existingModal.remove();
@@ -1618,7 +1655,6 @@ class ClientFlowApp {
 
         const t = this.language ? this.language.t.bind(this.language) : (key) => key;
         
-        // Создаем модальное окно
         const modal = document.createElement('div');
         modal.id = 'confirmModal';
         modal.className = 'confirm-modal';
@@ -1630,6 +1666,8 @@ class ClientFlowApp {
         }[type] || 'fas fa-question-circle';
         
         const iconBgClass = type || 'warning';
+        
+        const confirmText = confirmButtonText || t('common.confirm') || 'Подтвердить';
         
         modal.innerHTML = `
             <div class="confirm-modal-content">
@@ -1645,7 +1683,7 @@ class ClientFlowApp {
                         ${t('common.cancel') || 'Отмена'}
                     </button>
                     <button class="btn ${type === 'danger' ? 'btn-danger' : 'btn-primary'}" id="confirmModalConfirm">
-                        ${t('common.confirm') || 'Подтвердить'}
+                        ${confirmText}
                     </button>
                 </div>
             </div>
@@ -1653,7 +1691,6 @@ class ClientFlowApp {
         
         document.body.appendChild(modal);
         
-        // Показываем модальное окно
         setTimeout(() => {
             modal.classList.add('show');
         }, 10);
@@ -1713,20 +1750,23 @@ class ClientFlowApp {
 
 // Инициализация приложения
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('🎬 DOM загружен, запуск приложения');
+    // Очищаем URL от чувствительных параметров
+    if (window.location.search.includes('username') || window.location.search.includes('password')) {
+        const url = new URL(window.location);
+        url.searchParams.delete('username');
+        url.searchParams.delete('password');
+        window.history.replaceState({}, '', url);
+    }
     
-    // Проверяем доступность API
-    fetch('http://localhost:3000/api/test')
+    fetch('/api/test')
         .then(response => {
             if (response.ok) {
-                console.log('✅ API сервер доступен');
                 new ClientFlowApp();
             } else {
                 throw new Error(`API недоступен: ${response.status}`);
             }
         })
         .catch(error => {
-            console.error('❌ Ошибка подключения к API:', error);
             document.body.innerHTML = `
                 <div class="error-container">
                     <div class="error-content">
@@ -1760,11 +1800,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Обработка ошибок JavaScript
-window.addEventListener('error', (event) => {
-    console.error('❌ Глобальная ошибка JavaScript:', event.error);
-});
-
-window.addEventListener('unhandledrejection', (event) => {
-    console.error('❌ Необработанное отклонение Promise:', event.reason);
-});
 

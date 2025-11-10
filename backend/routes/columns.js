@@ -10,10 +10,12 @@ const { getCachedColumns, invalidateColumnsCache } = require('../utils/cache');
 
 const router = express.Router();
 
-// Middleware для CORS (централизованный)
+// Middleware
+
 router.use(corsMiddleware);
 
-// Получить все колонки текущего пользователя (с кешированием)
+// Маршруты
+
 router.get('/', authenticateToken, async (req, res) => {
     const userId = req.user?.userId || req.user?.id;
     
@@ -29,12 +31,10 @@ router.get('/', authenticateToken, async (req, res) => {
             return await dbAsync.all("SELECT * FROM columns WHERE user_id = ? ORDER BY position", [userId]);
         });
         
-        // Если у пользователя нет колонок, создаем колонки по умолчанию
         if (columns.length === 0) {
             logger.info('У пользователя нет колонок, создание колонок по умолчанию', { userId });
             try {
                 await createDefaultColumns(userId);
-                // Повторно загружаем колонки
                 const newColumns = await getCachedColumns(userId, async () => {
                     return await dbAsync.all("SELECT * FROM columns WHERE user_id = ? ORDER BY position", [userId]);
                 });
@@ -42,7 +42,6 @@ router.get('/', authenticateToken, async (req, res) => {
                 return res.json(newColumns);
             } catch (defaultErr) {
                 logger.error('Ошибка создания колонок по умолчанию', defaultErr, { userId });
-                // Не возвращаем ошибку, просто возвращаем пустой массив
                 return res.json([]);
             }
         }
@@ -54,10 +53,10 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 });
 
-// Создать колонки по умолчанию для нового пользователя
+// Утилиты
+
 async function createDefaultColumns(userId) {
     try {
-        // Проверяем, существует ли пользователь
         const user = await dbAsync.get("SELECT id FROM users WHERE id = ?", [userId]);
         
         if (!user) {
@@ -74,7 +73,6 @@ async function createDefaultColumns(userId) {
             { name: 'Закрыто', position: 6 }
         ];
 
-        // Создаем все колонки параллельно
         const results = await Promise.all(
             defaultColumns.map(column =>
                 dbAsync.run(
@@ -97,7 +95,6 @@ async function createDefaultColumns(userId) {
     }
 }
 
-// Создать новую колонку
 router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, res) => {
     try {
         const userId = req.user?.userId || req.user?.id;
@@ -110,7 +107,6 @@ router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, r
             return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
 
-        // Проверяем, существует ли пользователь
         const user = await dbAsync.get("SELECT id, username FROM users WHERE id = ?", [userId]);
         
         if (!user || !user.id) {
@@ -124,7 +120,6 @@ router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, r
             });
         }
 
-        // Получаем максимальную позицию для текущего пользователя
         const row = await dbAsync.get(
             "SELECT MAX(position) as max_position FROM columns WHERE user_id = ?",
             [userId]
@@ -132,7 +127,6 @@ router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, r
 
         const position = (row && row.max_position !== null) ? row.max_position + 1 : 1;
 
-        // Создаем колонку
         const result = await dbAsync.run(
             "INSERT INTO columns (name, position, user_id) VALUES (?, ?, ?)",
             [name.trim(), position, userId]
@@ -140,10 +134,8 @@ router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, r
 
         logger.success('Колонка создана', { columnId: result.lastID, userId });
 
-        // Инвалидируем кеш колонок пользователя
         invalidateColumnsCache(userId);
 
-        // Получаем созданную колонку
         const column = await dbAsync.get(
             "SELECT * FROM columns WHERE id = ? AND user_id = ?",
             [result.lastID, userId]
@@ -168,7 +160,6 @@ router.post('/', authenticateToken, strictLimiter, validateColumn, async (req, r
     }
 });
 
-// Обновить колонку
 router.put('/:id', authenticateToken, strictLimiter, validateId, validateColumn, async (req, res) => {
     try {
         const userId = req.user?.userId || req.user?.id;
@@ -182,7 +173,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateColumn,
 
         logger.info('Обновление колонки', { columnId, userId });
 
-        // Обновляем колонку
         const result = await dbAsync.run(
             "UPDATE columns SET name = ? WHERE id = ? AND user_id = ?",
             [name.trim(), columnId, userId]
@@ -194,10 +184,8 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateColumn,
 
         logger.success('Колонка обновлена', { columnId, userId });
 
-        // Инвалидируем кеш колонок пользователя
         invalidateColumnsCache(userId);
 
-        // Получаем обновленную колонку
         const column = await dbAsync.get(
             "SELECT * FROM columns WHERE id = ? AND user_id = ?",
             [columnId, userId]
@@ -210,7 +198,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateColumn,
     }
 });
 
-// Удалить колонку
 router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
     try {
         const userId = req.user?.userId || req.user?.id;
@@ -223,7 +210,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.info('Удаление колонки', { columnId, userId });
 
-        // Проверяем, есть ли задачи в этой колонке у текущего пользователя
         const row = await dbAsync.get(
             "SELECT COUNT(*) as count FROM tickets WHERE column_id = ? AND user_id = ?",
             [columnId, userId]
@@ -236,7 +222,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
             });
         }
 
-        // Удаляем колонку
         const result = await dbAsync.run(
             "DELETE FROM columns WHERE id = ? AND user_id = ?",
             [columnId, userId]
@@ -248,7 +233,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.success('Колонка удалена', { columnId, userId });
 
-        // Инвалидируем кеш колонок пользователя
         invalidateColumnsCache(userId);
 
         res.json({ message: 'Колонка успешно удалена' });

@@ -1,10 +1,6 @@
-/**
- * Модуль управления задачами
- * Управляет CRUD операциями над задачами
- */
-
 import { CONFIG } from '../core/config.js';
 import { initAllCustomSelects } from '../utils/custom-select.js';
+import { unescapeHtml } from '../utils/html-unescape.js';
 
 export class TasksModule {
     constructor(app, api) {
@@ -13,9 +9,8 @@ export class TasksModule {
         this.tasks = [];
     }
 
-    /**
-     * Загрузить задачи
-     */
+    //  CRUD операции 
+
     async loadTasks() {
         try {
             this.tasks = await this.api.loadTasks();
@@ -26,12 +21,8 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Создать задачу
-     */
     async createTask(taskData) {
         try {
-            // Валидация
             const errors = this.validateTask(taskData);
             if (errors.length > 0) {
                 throw new Error(errors.join(', '));
@@ -46,17 +37,14 @@ export class TasksModule {
                 fullTask: newTask
             });
             
-            // Проверяем, что column_id есть
             if (!newTask.column_id && newTask.column_id !== 0) {
                 console.error('❌ КРИТИЧНО: Задача создана без column_id!', newTask);
                 console.error('❌ Заданный column_id в taskData:', taskData.column_id);
             }
             
-            // Добавляем в локальный массив модуля
             this.tasks.push(newTask);
             console.log('✅ Задача добавлена в tasksModule.tasks, всего:', this.tasks.length);
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.tasks) {
                 this.app.tasks.push(newTask);
                 this.app.allTasks = this.app.tasks;
@@ -74,12 +62,8 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Обновить задачу
-     */
     async updateTask(taskId, taskData) {
         try {
-            // Валидация
             const errors = this.validateTask(taskData);
             if (errors.length > 0) {
                 throw new Error(errors.join(', '));
@@ -91,7 +75,6 @@ export class TasksModule {
                 this.tasks[index] = updatedTask;
             }
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.tasks) {
                 const appIndex = this.app.tasks.findIndex(t => t.id === taskId);
                 if (appIndex !== -1) {
@@ -108,15 +91,11 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Удалить задачу (для внутреннего использования)
-     */
     async deleteTaskInternal(taskId) {
         try {
             await this.api.deleteTask(taskId);
             this.tasks = this.tasks.filter(t => t.id !== taskId);
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.tasks) {
                 this.app.tasks = this.app.tasks.filter(t => t.id !== taskId);
                 this.app.allTasks = this.app.tasks;
@@ -130,14 +109,10 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Переместить задачу
-     */
     async moveTask(taskId, columnId, position) {
         try {
             await this.api.moveTask(taskId, columnId, position);
             
-            // Обновляем локальное состояние
             const task = this.tasks.find(t => t.id === taskId);
             if (task) {
                 task.column_id = columnId;
@@ -152,32 +127,22 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Получить задачу по ID
-     */
     getTaskById(taskId) {
         return this.tasks.find(t => t.id === taskId);
     }
 
-    /**
-     * Получить все задачи
-     */
     getAllTasks() {
         return this.tasks;
     }
 
-    /**
-     * Получить задачи по колонке
-     */
     getTasksByColumn(columnId) {
         return this.tasks
             .filter(t => t.column_id === columnId)
             .sort((a, b) => a.position - b.position);
     }
     
-    /**
-     * Показать модальное окно для создания/редактирования задачи
-     */
+    //  UI методы 
+
     showTaskModal(taskId = null, columnId = null) {
         console.log('📝 Показываем модальное окно задачи:', { taskId, columnId });
         
@@ -190,22 +155,16 @@ export class TasksModule {
             return;
         }
         
-        // Заполняем заголовок
         if (modalTitle) modalTitle.textContent = taskId ? 'Редактировать задачу' : 'Создать задачу';
         
-        // Очищаем форму
         form.reset();
         
-        // Заполняем колонки
         this.updateColumnSelect();
         
-        // Заполняем клиентов
         this.updateClientSelect();
         
-        // Заполняем проекты
         this.updateProjectSelect();
         
-        // Если это редактирование, заполняем форму
         if (taskId) {
             const task = this.tasks.find(t => t.id === taskId);
             if (task) {
@@ -223,7 +182,6 @@ export class TasksModule {
                 if (amountEl) amountEl.value = task.amount || 0;
                 if (idEl) idEl.value = task.id;
                 
-                // Устанавливаем дату события если есть
                 const eventDateEl = document.getElementById('taskEventDate');
                 if (eventDateEl && task.event_date) {
                     const date = new Date(task.event_date);
@@ -231,19 +189,15 @@ export class TasksModule {
                 }
             }
         } else if (columnId) {
-            // Если создание новой задачи, устанавливаем колонку
             const colEl = document.getElementById('taskColumn');
             if (colEl) colEl.value = columnId;
         }
         
-        // Открываем модальное окно
         modal.classList.add('show');
         
-        // Инициализируем кастомные select после небольшой задержки для гарантии готовности DOM
         setTimeout(() => {
             initAllCustomSelects(modal, { searchable: true });
             
-            // Обновляем значения кастомных select если они были установлены
             if (taskId) {
                 const colEl = document.getElementById('taskColumn');
                 const clientEl = document.getElementById('taskClient');
@@ -258,9 +212,6 @@ export class TasksModule {
         }, 50);
     }
     
-    /**
-     * Обновить список колонок в селекте
-     */
     updateColumnSelect() {
         const select = document.getElementById('taskColumn');
         if (!select || !this.app.columns) return;
@@ -274,9 +225,6 @@ export class TasksModule {
         });
     }
     
-    /**
-     * Обновить список клиентов в селекте
-     */
     updateClientSelect() {
         const select = document.getElementById('taskClient');
         if (!select || !this.app.clients) return;
@@ -286,14 +234,11 @@ export class TasksModule {
         this.app.clients.forEach(client => {
             const option = document.createElement('option');
             option.value = client.id;
-            option.textContent = `${client.name}${client.company ? ` (${client.company})` : ''}`;
+            option.textContent = `${unescapeHtml(client.name || '')}${client.company ? ` (${unescapeHtml(client.company || '')})` : ''}`;
             select.appendChild(option);
         });
     }
 
-    /**
-     * Обновить список проектов в селекте
-     */
     updateProjectSelect() {
         const select = document.getElementById('taskProject');
         if (!select || !this.app.projects) return;
@@ -310,9 +255,6 @@ export class TasksModule {
         });
     }
     
-    /**
-     * Обработка отправки формы задачи
-     */
     async handleTaskSubmit(form) {
         try {
             const formData = new FormData(form);
@@ -321,12 +263,10 @@ export class TasksModule {
             const eventDate = formData.get('event_date');
             const eventEndDate = formData.get('event_end_date');
             
-            // Преобразуем пустые строки в null
             const columnId = formData.get('column_id');
             const clientId = formData.get('client_id');
             const projectId = formData.get('project_id');
             
-            // Валидация обязательных полей на клиенте
             if (!columnId || columnId === '' || columnId === 'null') {
                 throw new Error('Колонка обязательна для выбора');
             }
@@ -336,8 +276,6 @@ export class TasksModule {
                 throw new Error('Некорректный ID колонки');
             }
             
-            // Преобразуем даты из формата datetime-local в ISO 8601
-            // НЕ добавляем поля в объект, если они null - чтобы валидатор их не проверял
             const taskData = {
                 title: formData.get('title').trim(),
                 description: (formData.get('description') || '').trim() || null,
@@ -347,7 +285,6 @@ export class TasksModule {
                 amount: parseFloat(formData.get('amount')) || 0
             };
             
-            // Добавляем даты только если они указаны
             if (eventDate && eventDate !== '') {
                 const date = new Date(eventDate);
                 if (!isNaN(date.getTime())) {
@@ -370,10 +307,8 @@ export class TasksModule {
                 await this.createTask(taskData);
             }
             
-            // Закрываем модальное окно
             form.closest('.modal').classList.remove('show');
             
-            // Принудительно перезагружаем данные для надежности
             console.log('🔄 Перезагрузка данных после создания задачи...');
             console.log('📊 До загрузки - задач в app.tasks:', this.app.tasks?.length || 0);
             await this.app.loadAppData();
@@ -385,11 +320,9 @@ export class TasksModule {
                 column_id_type: typeof t.column_id
             })));
             
-            // Обновляем интерфейс - обязательно перерисовываем колонки
             console.log('🎨 Рендеринг колонок после создания задачи...');
             this.app.renderColumns();
             
-            // Проверяем после рендеринга
             setTimeout(() => {
                 const taskCards = document.querySelectorAll('.task-card');
                 console.log('✅ После рендеринга найдено карточек задач:', taskCards.length);
@@ -399,12 +332,10 @@ export class TasksModule {
                 }
             }, 500);
             
-            // Обновляем календарь если он открыт
             if (this.app.calendarModule && this.app.calendarModule.calendar) {
                 await this.app.calendarModule.refresh();
             }
             
-            // Показываем уведомление об успехе
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             const message = taskId ? t('task.updated') : t('task.created');
             this.app.showNotification(message, 'success');
@@ -412,7 +343,6 @@ export class TasksModule {
         } catch (error) {
             console.error('❌ Ошибка сохранения задачи:', error);
             
-            // Показываем детали ошибок валидации
             let errorMessage = error.message || 'Ошибка сохранения задачи';
             
             if (error.errors && Array.isArray(error.errors)) {
@@ -437,13 +367,9 @@ export class TasksModule {
         }
     }
     
-    /**
-     * Удалить задачу (пользовательский вызов)
-     */
     async deleteTaskUI(taskId) {
         try {
             await this.deleteTaskInternal(taskId);
-            // Обновляем интерфейс
             this.app.renderColumns();
         } catch (error) {
             console.error('❌ Ошибка удаления задачи:', error);
@@ -451,9 +377,6 @@ export class TasksModule {
         }
     }
 
-    /**
-     * Фильтрация задач по клиенту
-     */
     filterTasksByClient(clientId) {
         if (!clientId) {
             return this.tasks;
@@ -461,22 +384,11 @@ export class TasksModule {
         return this.tasks.filter(task => task.client_id == clientId);
     }
 
-    /**
-     * Валидация данных задачи
-     */
     validateTask(taskData) {
         const errors = [];
 
         if (!taskData.title || taskData.title.trim().length === 0) {
             errors.push('Название задачи обязательно');
-        }
-        
-        if (taskData.title && taskData.title.trim().length > CONFIG.maxTitleLength) {
-            errors.push(`Название не может превышать ${CONFIG.maxTitleLength} символов`);
-        }
-
-        if (taskData.description && taskData.description.length > CONFIG.maxDescriptionLength) {
-            errors.push(`Описание не может превышать ${CONFIG.maxDescriptionLength} символов`);
         }
 
         if (!taskData.column_id) {
@@ -490,9 +402,6 @@ export class TasksModule {
         return errors;
     }
 
-    /**
-     * Получить статистику
-     */
     getStats() {
         const totalTasks = this.tasks.length;
         const totalAmount = this.tasks.reduce((sum, task) => sum + (task.amount || 0), 0);

@@ -1,7 +1,5 @@
-/**
- * Модуль управления проектами
- * Управляет CRUD операциями над проектами и синхронизацией с клиентами
- */
+import { unescapeHtml } from '../utils/html-unescape.js';
+import { initAllCustomSelects } from '../utils/custom-select.js';
 
 export class ProjectsModule {
     constructor(app, api) {
@@ -10,9 +8,8 @@ export class ProjectsModule {
         this.projects = [];
     }
 
-    /**
-     * Загрузить проекты
-     */
+    //  CRUD операции 
+
     async loadProjects() {
         try {
             this.projects = await this.api.loadProjects();
@@ -23,15 +20,11 @@ export class ProjectsModule {
         }
     }
 
-    /**
-     * Создать проект
-     */
     async createProject(projectData) {
         try {
             const newProject = await this.api.createProject(projectData);
             this.projects.push(newProject);
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.projects) {
                 this.app.projects.push(newProject);
             }
@@ -44,9 +37,6 @@ export class ProjectsModule {
         }
     }
 
-    /**
-     * Обновить проект
-     */
     async updateProject(projectId, projectData) {
         try {
             const updatedProject = await this.api.updateProject(projectId, projectData);
@@ -55,7 +45,6 @@ export class ProjectsModule {
                 this.projects[index] = updatedProject;
             }
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.projects) {
                 const appIndex = this.app.projects.findIndex(p => p.id === projectId);
                 if (appIndex !== -1) {
@@ -71,15 +60,11 @@ export class ProjectsModule {
         }
     }
 
-    /**
-     * Удалить проект
-     */
     async deleteProject(projectId) {
         try {
             await this.api.deleteProject(projectId);
             this.projects = this.projects.filter(p => p.id !== projectId);
             
-            // Синхронизируем с основным массивом приложения
             if (this.app.projects) {
                 this.app.projects = this.app.projects.filter(p => p.id !== projectId);
             }
@@ -92,30 +77,20 @@ export class ProjectsModule {
         }
     }
 
-    /**
-     * Получить проект по ID
-     */
     getProjectById(projectId) {
         return this.projects.find(p => p.id === projectId);
     }
 
-    /**
-     * Получить проекты клиента
-     */
     getProjectsByClient(clientId) {
         return this.projects.filter(p => p.client_id === clientId);
     }
 
-    /**
-     * Получить все проекты
-     */
     getAllProjects() {
         return this.projects;
     }
 
-    /**
-     * Показать модальное окно для создания/редактирования проекта
-     */
+    //  UI методы 
+
     showProjectModal(projectId = null, clientId = null) {
         console.log('📝 Показываем модальное окно проекта:', { projectId, clientId });
         
@@ -128,19 +103,15 @@ export class ProjectsModule {
             return;
         }
         
-        // Заполняем заголовок
         if (modalTitle) {
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             modalTitle.textContent = projectId ? t('project.edit') : t('project.create');
         }
-        
-        // Очищаем форму
+
         form.reset();
         
-        // Заполняем клиентов
         this.updateClientSelect();
         
-        // Если это редактирование, заполняем форму
         if (projectId) {
             const project = this.projects.find(p => p.id === projectId);
             if (project) {
@@ -162,19 +133,15 @@ export class ProjectsModule {
                 }
             }
         } else if (clientId) {
-            // Если создание нового проекта, устанавливаем клиента
             const clientEl = document.getElementById('projectClient');
             if (clientEl) clientEl.value = clientId;
         }
         
-        // Открываем модальное окно
         modal.classList.add('show');
         
-        // Инициализируем кастомные select после небольшой задержки для гарантии готовности DOM
         setTimeout(() => {
             initAllCustomSelects(modal, { searchable: true });
             
-            // Обновляем значения кастомных select если они были установлены
             if (projectId || clientId) {
                 const clientEl = document.getElementById('projectClient');
                 if (clientEl && clientEl.customSelectInstance) clientEl.customSelectInstance.updateValue();
@@ -182,9 +149,6 @@ export class ProjectsModule {
         }, 50);
     }
 
-    /**
-     * Обновить список клиентов в селекте
-     */
     updateClientSelect() {
         const select = document.getElementById('projectClient');
         if (!select || !this.app.clients) return;
@@ -194,14 +158,11 @@ export class ProjectsModule {
         this.app.clients.forEach(client => {
             const option = document.createElement('option');
             option.value = client.id;
-            option.textContent = `${client.name}${client.company ? ` (${client.company})` : ''}`;
+            option.textContent = `${unescapeHtml(client.name || '')}${client.company ? ` (${unescapeHtml(client.company || '')})` : ''}`;
             select.appendChild(option);
         });
     }
 
-    /**
-     * Обработка отправки формы проекта
-     */
     async handleProjectSubmit(form) {
         try {
             const formData = new FormData(form);
@@ -220,7 +181,6 @@ export class ProjectsModule {
                 budget: parseFloat(formData.get('budget')) || 0
             };
             
-            // Добавляем даты только если они указаны
             if (startDate && startDate !== '') {
                 const date = new Date(startDate);
                 if (!isNaN(date.getTime())) {
@@ -243,19 +203,15 @@ export class ProjectsModule {
                 await this.createProject(projectData);
             }
             
-            // Закрываем модальное окно
             form.closest('.modal').classList.remove('show');
             
-            // Перезагружаем данные
             console.log('🔄 Перезагрузка данных после создания проекта...');
             await this.app.loadAppData();
             
-            // Обновляем интерфейс
             if (this.app.renderProjectsView) {
                 this.app.renderProjectsView();
             }
             
-            // Показываем уведомление об успехе
             const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
             const message = projectId ? t('project.updated') : t('project.created');
             this.app.showNotification(message, 'success');
@@ -280,9 +236,6 @@ export class ProjectsModule {
         }
     }
 
-    /**
-     * Удалить проект (UI)
-     */
     async deleteProjectUI(projectId) {
         const t = this.app.language ? this.app.language.t.bind(this.app.language) : (key) => key;
         if (!confirm(t('project.deleteConfirm'))) return;
@@ -290,10 +243,8 @@ export class ProjectsModule {
         try {
             await this.deleteProject(projectId);
             
-            // Перезагружаем данные
             await this.app.loadAppData();
             
-            // Обновляем интерфейс
             if (this.app.renderProjectsView) {
                 this.app.renderProjectsView();
             }

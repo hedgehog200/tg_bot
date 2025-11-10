@@ -12,7 +12,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
     } else {
         logger.success('Подключение к базе данных установлено', { dbPath });
         
-        // Включаем поддержку внешних ключей
+        
         db.run("PRAGMA foreign_keys = ON", (err) => {
             if (err) {
                 logger.error('Ошибка включения внешних ключей', err);

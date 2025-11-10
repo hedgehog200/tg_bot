@@ -11,10 +11,12 @@ const { logAudit } = require('../utils/auditLogger');
 
 const router = express.Router();
 
-// Middleware для CORS (централизованный)
+// Middleware
+
 router.use(corsMiddleware);
 
-// Получить все задачи пользователя с поиском и фильтрацией
+// Маршруты
+
 router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
     try {
         logger.info('Получение задач для пользователя', { username: req.user?.username, userId: req.user?.userId });
@@ -26,7 +28,6 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
             return res.status(400).json({ error: 'Некорректный токен авторизации' });
         }
 
-        // Получаем параметры запроса
         const filters = {
             search: req.query.search || '',
             column_id: req.query.column_id ? parseInt(req.query.column_id) : null,
@@ -37,12 +38,9 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
             sortOrder: req.query.sortOrder || 'ASC'
         };
 
-        // Строим запрос с фильтрами
         const { query, params } = buildTicketSearchQuery(filters, userId);
-        
         logger.debug('SQL запрос для задач', { query, params: params.length });
 
-        // Выполняем запросы параллельно
         const [tickets, countResult] = await Promise.all([
             dbAsync.all(query, params),
             dbAsync.get(getTicketsCountQuery(filters, userId).query, getTicketsCountQuery(filters, userId).params)
@@ -71,7 +69,6 @@ router.get('/', authenticateToken, validateSearchQuery, async (req, res) => {
     }
 });
 
-// Создать новую задачу
 router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res) => {
     try {
         const { title, description, column_id, client_id, amount, project_id } = req.body;
@@ -79,7 +76,6 @@ router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res
 
         logger.info('Создание новой задачи', { title, column_id, client_id, project_id });
 
-        // Получаем максимальную позицию в колонке
         const row = await dbAsync.get(
             "SELECT MAX(position) as max_position FROM tickets WHERE column_id = ? AND user_id = ?",
             [column_id, userId]
@@ -90,7 +86,6 @@ router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res
         const event_date = req.body.event_date || null;
         const event_end_date = req.body.event_end_date || null;
 
-        // Создаем задачу
         const result = await dbAsync.run(
             "INSERT INTO tickets (title, description, column_id, position, user_id, client_id, amount, event_date, event_end_date, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [title.trim(), description?.trim() || '', column_id, position, userId, client_id || null, amount || 0, event_date, event_end_date, project_id || null]
@@ -98,7 +93,6 @@ router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res
 
         logger.success('Задача создана', { taskId: result.lastID });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'ticket',
@@ -115,7 +109,6 @@ router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res
             request: req
         });
 
-        // Получаем созданную задачу с информацией о колонке
         const ticket = await dbAsync.get(
             `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
              FROM tickets t 
@@ -132,7 +125,6 @@ router.post('/', authenticateToken, strictLimiter, validateTask, async (req, res
     }
 });
 
-// Обновить задачу
 router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, async (req, res) => {
     try {
         const taskId = req.params.id;
@@ -141,7 +133,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
 
         logger.info('Обновление задачи', { taskId });
 
-        // Проверяем, принадлежит ли задача пользователю
         const ticket = await dbAsync.get(
             "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
             [taskId, userId]
@@ -152,7 +143,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
             return res.status(404).json({ error: 'Задача не найдена' });
         }
 
-        // Если колонка изменилась, нужно пересчитать позицию
         let position = ticket.position;
         if (ticket.column_id !== column_id) {
             const row = await dbAsync.get(
@@ -187,7 +177,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
             event_end_date: event_end_date || null
         };
 
-        // Обновляем задачу
         const result = await dbAsync.run(
             "UPDATE tickets SET title = ?, description = ?, column_id = ?, position = ?, client_id = ?, amount = ?, event_date = ?, event_end_date = ? WHERE id = ? AND user_id = ?",
             [title.trim(), description?.trim() || '', column_id, position, client_id || null, amount || 0, event_date, event_end_date, taskId, userId]
@@ -199,7 +188,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
 
         logger.success('Задача обновлена', { taskId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'ticket',
@@ -210,7 +198,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
             request: req
         });
 
-        // Получаем обновленную задачу
         const updatedTicket = await dbAsync.get(
             `SELECT t.*, c.name as column_name, cl.name as client_name, cl.email as client_email, cl.company as client_company 
              FROM tickets t 
@@ -227,7 +214,6 @@ router.put('/:id', authenticateToken, strictLimiter, validateId, validateTask, a
     }
 });
 
-// Переместить задачу
 router.patch('/:id/move', authenticateToken, validateId, validateMoveTask, async (req, res) => {
     try {
         const taskId = req.params.id;
@@ -236,7 +222,6 @@ router.patch('/:id/move', authenticateToken, validateId, validateMoveTask, async
 
         logger.debug('Запрос на перемещение задачи', { taskId, column_id, position });
 
-        // Проверяем, принадлежит ли задача пользователю
         const ticket = await dbAsync.get(
             "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
             [taskId, userId]
@@ -247,7 +232,6 @@ router.patch('/:id/move', authenticateToken, validateId, validateMoveTask, async
             return res.status(404).json({ error: 'Задача не найдена' });
         }
 
-        // Обновляем позицию задачи
         await dbAsync.run(
             "UPDATE tickets SET column_id = ?, position = ? WHERE id = ? AND user_id = ?",
             [column_id, position, taskId, userId]
@@ -261,7 +245,6 @@ router.patch('/:id/move', authenticateToken, validateId, validateMoveTask, async
     }
 });
 
-// Удалить задачу
 router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, res) => {
     try {
         const taskId = req.params.id;
@@ -269,7 +252,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.info('Удаление задачи', { taskId });
 
-        // Сначала получаем задачу для аудита
         const ticket = await dbAsync.get(
             "SELECT * FROM tickets WHERE id = ? AND user_id = ?",
             [taskId, userId]
@@ -280,7 +262,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
             return res.status(404).json({ error: 'Задача не найдена' });
         }
 
-        // Сохраняем старые значения для аудита
         const oldValues = {
             title: ticket.title,
             description: ticket.description || '',
@@ -290,7 +271,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
             amount: ticket.amount || 0
         };
 
-        // Удаляем задачу
         const result = await dbAsync.run(
             "DELETE FROM tickets WHERE id = ? AND user_id = ?",
             [taskId, userId]
@@ -303,7 +283,6 @@ router.delete('/:id', authenticateToken, strictLimiter, validateId, async (req, 
 
         logger.success('Задача удалена', { taskId });
 
-        // Логируем в audit_log
         logAudit({
             userId: userId,
             entityType: 'ticket',

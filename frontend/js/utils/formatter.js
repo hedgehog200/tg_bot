@@ -1,10 +1,5 @@
-/**
- * Утилиты для форматирования данных
- */
+// Экранирование HTML
 
-/**
- * Экранирование HTML для защиты от XSS
- */
 export function escapeHtml(text) {
     if (!text) return '';
     
@@ -19,16 +14,13 @@ export function escapeHtml(text) {
     return text.toString().replace(/[&<>"']/g, m => map[m]);
 }
 
-/**
- * Форматирование даты
- */
+// Форматирование даты
+
 export function formatDate(dateString) {
     if (!dateString) return '';
     
     const date = new Date(dateString);
     const now = new Date();
-    
-    // Сбрасываем время до начала дня
     const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
     const nowOnly = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     
@@ -52,17 +44,15 @@ export function formatDate(dateString) {
     }
 }
 
-/**
- * Форматирование суммы
- */
+// Форматирование суммы
+
 export function formatAmount(amount) {
     if (!amount) return '0 ₽';
     return new Intl.NumberFormat('ru-RU').format(amount) + ' ₽';
 }
 
-/**
- * Форматирование для CSV
- */
+// Форматирование для CSV
+
 export function formatForCSV(data) {
     if (data === null || data === undefined) return '""';
     const string = String(data).replace(/"/g, '""');

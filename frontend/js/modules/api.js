@@ -1,10 +1,6 @@
-/**
- * Модуль API запросов
- * Управляет всеми запросами к backend
- */
-
 import { CONFIG } from '../core/config.js';
 import { unescapeHtml } from '../utils/html-unescape.js';
+import { logger } from '../utils/logger.js';
 
 export class ApiModule {
     constructor(authModule) {
@@ -13,9 +9,9 @@ export class ApiModule {
         this.cache = new Map();
     }
 
-    /**
-     * Кешированный API запрос
-     */
+    // Базовые методы запросов
+
+
     async cachedApiRequest(endpoint, options = {}) {
         const cacheKey = `${endpoint}-${JSON.stringify(options)}`;
         const cacheTime = CONFIG.cacheTime;
@@ -23,7 +19,7 @@ export class ApiModule {
         if (this.cache.has(cacheKey)) {
             const cached = this.cache.get(cacheKey);
             if (Date.now() - cached.timestamp < cacheTime) {
-                console.log('📦 Используем кешированные данные:', endpoint);
+                logger.debug('Используем кешированные данные', { endpoint });
                 return cached.response.clone();
             }
         }
@@ -43,9 +39,7 @@ export class ApiModule {
         return response;
     }
 
-    /**
-     * API запрос без кеша
-     */
+    
     async apiRequest(endpoint, options = {}) {
         const response = await fetch(`${this.apiUrl}${endpoint}`, {
             headers: this.auth.getAuthHeaders(),
@@ -54,12 +48,12 @@ export class ApiModule {
         return response;
     }
 
-    /**
-     * Загрузка всех данных приложения
-     */
+    //  Загрузка данных 
+
+    
     async loadAppData() {
         try {
-            console.log('📥 Загрузка данных приложения...');
+            logger.debug('Загрузка данных приложения');
             
             const [tasks, columns, clients] = await Promise.all([
                 this.loadTasks(),
@@ -67,7 +61,7 @@ export class ApiModule {
                 this.loadClients()
             ]);
 
-            console.log('✅ Данные загружены:', {
+            logger.success('Данные загружены', {
                 tasks: tasks.length,
                 columns: columns.length,
                 clients: clients.length
@@ -75,68 +69,59 @@ export class ApiModule {
 
             return { tasks, columns, clients };
         } catch (error) {
-            console.error('❌ Ошибка загрузки данных:', error);
+            logger.error('Ошибка загрузки данных', error);
             throw error;
         }
     }
 
-    /**
-     * Загрузка задач
-     */
+    
     async loadTasks() {
         try {
             const response = await this.cachedApiRequest('/tickets');
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error('❌ Ошибка API при загрузке задач:', response.status, errorText);
+                logger.error('Ошибка API при загрузке задач', null, { status: response.status, errorText });
                 throw new Error('Ошибка загрузки задач');
             }
             
             const result = await response.json();
-            // API возвращает объект с data и pagination, извлекаем данные
-            const tasks = result.data || result; // Поддержка старого формата (массив) и нового (объект)
-            console.log('✅ Задач загружено:', tasks.length);
+            const tasks = result.data || result; 
+            logger.debug('Задач загружено', { count: tasks.length });
             return Array.isArray(tasks) ? tasks : [];
         } catch (error) {
-            console.error('❌ Ошибка загрузки задач:', error);
+            logger.error('Ошибка загрузки задач', error);
             return [];
         }
     }
 
-    /**
-     * Загрузка колонок
-     */
+    
     async loadColumns() {
         try {
             const response = await this.cachedApiRequest('/columns');
             if (!response.ok) throw new Error('Ошибка загрузки колонок');
             
             const columns = await response.json();
-            console.log('✅ Колонок загружено:', columns.length);
+            logger.debug('Колонок загружено', { count: columns.length });
             return columns;
         } catch (error) {
-            console.error('❌ Ошибка загрузки колонок:', error);
+            logger.error('Ошибка загрузки колонок', error);
             return [];
         }
     }
 
-    /**
-     * Загрузка клиентов
-     */
+    
     async loadClients() {
         try {
             const response = await this.cachedApiRequest('/clients');
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error('❌ Ошибка API при загрузке клиентов:', response.status, errorText);
+                logger.error('Ошибка API при загрузке клиентов', null, { status: response.status, errorText });
                 throw new Error('Ошибка загрузки клиентов');
             }
             
             const result = await response.json();
-            // API возвращает объект с data и pagination, извлекаем данные
-            const clients = result.data || result; // Поддержка старого формата (массив) и нового (объект)
-            console.log('✅ Клиентов загружено:', clients.length);
-            // Декодируем HTML-сущности в именах и компаниях
+            const clients = result.data || result; 
+            logger.debug('Клиентов загружено', { count: clients.length });
             const decodedClients = Array.isArray(clients) ? clients.map(client => ({
                 ...client,
                 name: unescapeHtml(client.name || ''),
@@ -144,24 +129,24 @@ export class ApiModule {
             })) : [];
             return decodedClients;
         } catch (error) {
-            console.error('❌ Ошибка загрузки клиентов:', error);
+            logger.error('Ошибка загрузки клиентов', error);
             return [];
         }
     }
 
-    /**
-     * Создать задачу
-     */
+    // Задачи 
+
+    
     async createTask(taskData) {
         const response = await this.apiRequest('/tickets', {
             method: 'POST',
             body: JSON.stringify(taskData)
         });
         
-        // Проверяем статус ответа
+        
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
-            console.error('❌ Ошибка создания задачи:', errorData);
+            logger.error('Ошибка создания задачи', null, errorData);
             const error = new Error(errorData.error || `HTTP ${response.status}`);
             error.errors = errorData.errors || [];
             error.response = response;
@@ -169,28 +154,22 @@ export class ApiModule {
         }
         
         const task = await response.json();
-        // Очищаем кеш после создания задачи
+        
         this.clearCache();
         return task;
     }
 
-    /**
-     * Обновить задачу
-     */
+    
     async updateTask(taskId, taskData) {
         const response = await this.apiRequest(`/tickets/${taskId}`, {
             method: 'PUT',
             body: JSON.stringify(taskData)
         });
         const task = await response.json();
-        // Очищаем кеш после обновления задачи
         this.clearCache();
         return task;
     }
 
-    /**
-     * Удалить задачу
-     */
     async deleteTask(taskId) {
         const response = await this.apiRequest(`/tickets/${taskId}`, {
             method: 'DELETE'
@@ -198,9 +177,6 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Переместить задачу
-     */
     async moveTask(taskId, columnId, position) {
         const response = await this.apiRequest(`/tickets/${taskId}/move`, {
             method: 'PATCH',
@@ -209,16 +185,15 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Создать клиента
-     */
+    //  Клиенты 
+
     async createClient(clientData) {
         const response = await this.apiRequest('/clients', {
             method: 'POST',
             body: JSON.stringify(clientData)
         });
         const client = await response.json();
-        // Декодируем HTML-сущности
+
         return {
             ...client,
             name: unescapeHtml(client.name || ''),
@@ -226,16 +201,12 @@ export class ApiModule {
         };
     }
 
-    /**
-     * Обновить клиента
-     */
     async updateClient(clientId, clientData) {
         const response = await this.apiRequest(`/clients/${clientId}`, {
             method: 'PUT',
             body: JSON.stringify(clientData)
         });
         const client = await response.json();
-        // Декодируем HTML-сущности
         return {
             ...client,
             name: unescapeHtml(client.name || ''),
@@ -243,9 +214,7 @@ export class ApiModule {
         };
     }
 
-    /**
-     * Удалить клиента
-     */
+
     async deleteClient(clientId) {
         const response = await this.apiRequest(`/clients/${clientId}`, {
             method: 'DELETE'
@@ -253,9 +222,8 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Создать колонку
-     */
+    //  Колонки 
+
     async createColumn(columnData) {
         const response = await this.apiRequest('/columns', {
             method: 'POST',
@@ -272,9 +240,6 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Обновить колонку
-     */
     async updateColumn(columnId, columnData) {
         const response = await this.apiRequest(`/columns/${columnId}`, {
             method: 'PUT',
@@ -291,9 +256,6 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Удалить колонку
-     */
     async deleteColumn(columnId) {
         const response = await this.apiRequest(`/columns/${columnId}`, {
             method: 'DELETE'
@@ -309,31 +271,27 @@ export class ApiModule {
         return response.json();
     }
 
-    /**
-     * Загрузить проекты
-     */
+    //  Проекты 
+
     async loadProjects() {
         try {
             const response = await this.cachedApiRequest('/projects');
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error('❌ Ошибка API при загрузке проектов:', response.status, errorText);
+                logger.error('Ошибка API при загрузке проектов', null, { status: response.status, errorText });
                 throw new Error('Ошибка загрузки проектов');
             }
             
             const result = await response.json();
             const projects = result.data || result;
-            console.log('✅ Проектов загружено:', projects.length);
+            logger.debug('Проектов загружено', { count: projects.length });
             return Array.isArray(projects) ? projects : [];
         } catch (error) {
-            console.error('❌ Ошибка загрузки проектов:', error);
+            logger.error('Ошибка загрузки проектов', error);
             return [];
         }
     }
 
-    /**
-     * Создать проект
-     */
     async createProject(projectData) {
         const response = await this.apiRequest('/projects', {
             method: 'POST',
@@ -342,7 +300,7 @@ export class ApiModule {
         
         if (!response.ok) {
             const errorData = await response.json().catch(() => ({ error: 'Неизвестная ошибка' }));
-            console.error('❌ Ошибка создания проекта:', errorData);
+            logger.error('Ошибка создания проекта', null, errorData);
             const error = new Error(errorData.error || `HTTP ${response.status}`);
             error.errors = errorData.errors || [];
             error.response = response;
@@ -354,9 +312,6 @@ export class ApiModule {
         return project;
     }
 
-    /**
-     * Обновить проект
-     */
     async updateProject(projectId, projectData) {
         const response = await this.apiRequest(`/projects/${projectId}`, {
             method: 'PUT',
@@ -376,9 +331,6 @@ export class ApiModule {
         return project;
     }
 
-    /**
-     * Удалить проект
-     */
     async deleteProject(projectId) {
         const response = await this.apiRequest(`/projects/${projectId}`, {
             method: 'DELETE'
@@ -394,12 +346,83 @@ export class ApiModule {
         return result;
     }
 
-    /**
-     * Очистить кеш
-     */
+    //  Дашборд 
+
+    async getDashboardStats() {
+        try {
+            const response = await this.apiRequest('/dashboard/stats');
+            if (!response.ok) {
+                throw new Error('Ошибка загрузки статистики');
+            }
+            return await response.json();
+        } catch (error) {
+            logger.error('Ошибка загрузки статистики', error);
+            throw error;
+        }
+    }
+
+    async getDashboardMetrics() {
+        try {
+            const response = await this.apiRequest('/dashboard/metrics');
+            if (!response.ok) {
+                throw new Error('Ошибка загрузки метрик');
+            }
+            return await response.json();
+        } catch (error) {
+            logger.error('Ошибка загрузки метрик', error);
+            throw error;
+        }
+    }
+
+    async getSalesChartData() {
+        try {
+            const response = await this.apiRequest('/dashboard/charts/sales');
+            if (!response.ok) {
+                throw new Error('Ошибка загрузки данных графика продаж');
+            }
+            const result = await response.json();
+            return result.data;
+        } catch (error) {
+            logger.error('Ошибка загрузки данных графика продаж', error);
+            throw error;
+        }
+    }
+
+    async getActivityChartData() {
+        try {
+            const response = await this.apiRequest('/dashboard/charts/activity');
+            if (!response.ok) {
+                throw new Error('Ошибка загрузки данных графика активности');
+            }
+            const result = await response.json();
+            return result.data;
+        } catch (error) {
+            logger.error('Ошибка загрузки данных графика активности', error);
+            throw error;
+        }
+    }
+
+    async exportData(type) {
+        try {
+            const response = await this.apiRequest('/dashboard/export', {
+                method: 'POST',
+                body: JSON.stringify({ type })
+            });
+            if (!response.ok) {
+                throw new Error('Ошибка экспорта данных');
+            }
+            return await response.json();
+        } catch (error) {
+            logger.error('Ошибка экспорта данных', error);
+            throw error;
+        }
+    }
+
+    //  Утилиты 
+
     clearCache() {
         this.cache.clear();
-        console.log('🧹 Кеш очищен');
+        logger.debug('Кеш очищен');
     }
 }
 
